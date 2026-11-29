@@ -23,6 +23,8 @@ const NEKODB_SPECIFIER = '@nekodb/client'
  * touch foreign documents that happen to share the collection. */
 const OWNER_MARK = '________furina'
 
+const MAX_ID_CACHE = 2048
+
 /** Structural view of the `@nekodb/client` instance — no compile-time dependency. */
 export interface NekoDBLike {
 	insert: (collection: string, data: object) => Promise<unknown>
@@ -116,13 +118,31 @@ export const createNekoDBAuthStore = (db: NekoDBLike, collectionName = 'baileys_
 
 	const ids = new Map<string, string>()
 
+	const getCachedId = (key: string): string | undefined => {
+		const value = ids.get(key)
+		if (value === undefined) return undefined
+		// Refresh insertion order for LRU.
+		ids.delete(key)
+		ids.set(key, value)
+		return value
+	}
+
+	const setCachedId = (key: string, value: string): void => {
+		if (ids.has(key)) ids.delete(key)
+		ids.set(key, value)
+		if (ids.size > MAX_ID_CACHE) {
+			const oldest = ids.keys().next().value
+			if (oldest !== undefined) ids.delete(oldest)
+		}
+	}
+
 	const resolveId = async (key: string): Promise<string | undefined> => {
-		const cached = ids.get(key)
+		const cached = getCachedId(key)
 		if (cached) return cached
 
 		const rows = await client.search(collection, { k: key })
 		const found = extractId(Array.isArray(rows) ? rows[0] : undefined)
-		if (found) ids.set(key, found)
+		if (found) setCachedId(key, found)
 
 		return found
 	}
@@ -151,41 +171,50 @@ export const createNekoDBAuthStore = (db: NekoDBLike, collectionName = 'baileys_
 
 	// `search` + insert/update is not atomic, so concurrent writers for one key
 	// would each miss the first document and insert a duplicate. Serialising per
-	// key keeps a single document per record key.
+	// key keeps a single document per record key. Both `set` and `remove` share
+	// this queue so they cannot race on the same key, and completed entries are
+	// dropped to avoid unbounded growth.
 	const writes = new Map<string, Promise<unknown>>()
 
+	const serialize = async <T>(key: string, task: () => Promise<T>): Promise<T> => {
+		const previous = writes.get(key) ?? Promise.resolve()
+		const tail = previous.then(() => task(), () => task())
+		const stored = tail.then(() => undefined, () => undefined)
+		writes.set(key, stored)
+		try {
+			return await tail
+		} finally {
+			if (writes.get(key) === stored) writes.delete(key)
+		}
+	}
+
 	const write = async (key: string, value: string): Promise<void> => {
-		const run = async () => {
+		await serialize(key, async () => {
 			const id = await resolveId(key)
 			const doc = { [OWNER_MARK]: true, k: key, value }
 			if (id) {
 				await client.update(collection, id, doc)
 			} else {
 				const created = extractId(await client.insert(collection, doc))
-				if (created) ids.set(key, created)
+				if (created) setCachedId(key, created)
 			}
-		}
-
-		const queued = (writes.get(key) ?? Promise.resolve()).then(run, run)
-		writes.set(
-			key,
-			queued.catch(() => undefined)
-		)
-		await queued
+		})
 	}
 
 	const remove = async (key: string): Promise<boolean> => {
-		const id = await resolveId(key)
-		if (!id) return false
+		return serialize(key, async () => {
+			const id = await resolveId(key)
+			if (!id) return false
 
-		try {
-			await client.delete(collection, id)
-		} catch (error) {
+			try {
+				await client.delete(collection, id)
+			} catch (error) {
+				ids.delete(key)
+				throw error
+			}
 			ids.delete(key)
-			throw error
-		}
-		ids.delete(key)
-		return true
+			return true
+		})
 	}
 
 	const listOwnKeys = async (): Promise<string[]> => {
@@ -198,7 +227,7 @@ export const createNekoDBAuthStore = (db: NekoDBLike, collectionName = 'baileys_
 
 			const doc = (await client.get(collection, id)) as { k?: unknown } | null
 			if (doc && typeof doc === 'object' && typeof doc.k === 'string') {
-				ids.set(doc.k, id)
+				setCachedId(doc.k, id)
 				found.push(doc.k)
 			}
 		}
