@@ -1,6 +1,6 @@
 Multi-Backend Auth Store
 
-Simpan auth state di file, SQLite, MongoDB, Redis, atau NekoDB lewat satu kontrak `AuthStore`.
+Simpan auth state di file, SQLite, MongoDB, Redis, PostgreSQL, atau NekoDB lewat satu kontrak `AuthStore`.
 
 [Dokumentasi utama](../README.md) · **Navigasi docs:** [beranda](index.md)
 
@@ -220,6 +220,29 @@ sendiri di koleksi yang sama tidak akan tersentuh.
   Simpan `NEKODB_PASSWORD` di environment variable/secret manager, jangan di
   kode, dan pastikan host NekoDB Anda memakai TLS.
 
+
+### PostgreSQL (pure JS, tanpa kompilasi native)
+
+```javascript
+const { usePostgreSQLAuthState, createPostgreSQLAuthStore } = require('@vanzzz/furina-baileys')
+
+// install driver (pure JavaScript, tanpa node-gyp):
+//   npm install pg
+
+const { state, saveCreds, close } = await usePostgreSQLAuthState(
+  { connectionString: process.env.DATABASE_URL },
+  { lockSession: true }
+)
+
+// atau dengan pool yang sudah ada:
+const store = createPostgreSQLAuthStore(pool, { table: 'furina_auth' })
+```
+
+`pg` adalah optional peer dependency (pure JS, ringan di Termux/ARM). `closeAuthState(auth)`
+menutup koneksi secara bersih bila store dimiliki library. Mendukung `lockSession`
+(`pg_try_advisory_lock` / `pg_advisory_unlock`), `compareAndSet` atomik, dan retry
+transien dengan backoff eksponensial untuk provider remote (Neon/Supabase).
+
 ### Backup & restore
 
 `exportAuthState(store)` mengemas seluruh session (creds + Signal keys) menjadi
@@ -314,6 +337,18 @@ Write/verification error memicu recovery seperti restore. Opsi lama
 `verify: false` tetap melewati verification; `rollback: false` menonaktifkan
 recovery. Throw dari callback sesudah write juga memicu recovery; throw callback
 rollback disimpan terpisah tanpa menghentikan pemulihan key berikutnya.
+
+### Resilience helpers
+
+- `createSafeSaveCreds(saveCreds, options?)`: pembungkus coalesced retry/backoff untuk
+  `saveCreds` dengan callback `onError` opsional, mencegah unhandled rejection saat
+  gangguan jaringan/DB.
+- Cross-process session lock: `lockSession: true` pada `FileAuthOptions` /
+  `PostgreSQLAuthOptions` (file memakai `.session.lock` dengan reclaim stale-PID;
+  PostgreSQL memakai `pg_try_advisory_lock`).
+- Retensi quarantine: `maxQuarantineFiles` (default 20) membatasi file `.corrupt-*`.
+- SQLite: `PRAGMA journal_mode = WAL` + `PRAGMA synchronous = FULL` untuk keamanan
+  terhadap kehilangan daya.
 
 ### Error recovery, concurrency, dan ownership
 
@@ -470,18 +505,3 @@ await closeAuthState(auth)
 - [Troubleshooting](troubleshooting.md) — Masalah umum, reconnect, session, rate limit, delivery, quarantine.
 - [Lisensi](license.md) — Detail lisensi Apache-2.0 dan kewajiban atribusi.
 - [Credits](credits.md) — Kredit dan atribusi proyek.
-
-### PostgreSQL
-
-```javascript
-const { usePostgreSQLAuthState } = require('@vanzzz/furina-baileys')
-const { state, saveCreds } = await usePostgreSQLAuthState({ connectionString: process.env.DATABASE_URL })
-```
-
-`createPostgreSQLAuthStore(pool)` juga tersedia. Driver `pg` adalah optional peer dependency (pure JS).
-
-### Resilience helpers
-
-- `createSafeSaveCreds(saveCreds, options?)`: coalesced retry/backoff wrapper for `saveCreds` with optional `onError` callback (prevents unhandled rejections during outages).
-- Cross-process session lock: `lockSession: true` in `FileAuthOptions` / `PostgreSQLAuthOptions` (file uses `.session.lock` with stale-PID reclaim; PostgreSQL uses `pg_try_advisory_lock`).
-- Quarantine retention: `maxQuarantineFiles` (default 20) bounds `.corrupt-*` files.
