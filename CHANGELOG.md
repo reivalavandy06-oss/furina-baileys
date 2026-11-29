@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.8.0-furina-rc.1 - 2026-11-29
+
+### Added
+- Crash-safe file Auth Store: atomic writes (tmp + fsync + rename + directory sync), validated rotating `creds.json.bak` with automatic restore and forensic `.corrupt-*` copies, strict credential shape validation (`assertCredentialsShape`), `onCorruptKey: 'throw' | 'quarantine'`, `onRecovery` hook, `fsyncKeys`, reference-counted per-file locks, and safe `clear()` restricted to `AUTH_KEY_TYPES`.
+- PostgreSQL Auth Backend (Pure JS): `createPostgreSQLAuthStore` and `usePostgreSQLAuthState` using lazy dynamic `pg` import (zero native compilation), safe identifier quoting, atomic `compareAndSet`, transient exponential-backoff retries, owned vs borrowed connection lifecycle, and `makeCacheableSignalKeyStore`.
+- Cross-process locks, retention & safe save: `lockSession` (PID lockfile with stale-PID reclaim for file store; `pg_try_advisory_lock`/`pg_advisory_unlock` for PostgreSQL), bounded quarantine retention (`maxQuarantineFiles`, default 20), SQLite `PRAGMA synchronous = FULL` alongside `WAL`, and `createSafeSaveCreds` helper with coalesced retry/backoff.
+
+### Changed
+- NekoDB: bounded `ids` lookup cache with LRU eviction (2048 entries) and serialized per-key `write`/`remove` queue cleanup.
+
 ## 1.7.0-furina - 2026-11-27
 
 ### Added

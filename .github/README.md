@@ -15,7 +15,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
   <a href="../package.json"><img alt="Dual CJS/ESM" src="https://img.shields.io/badge/module-dual%20CJS%2FESM-brightgreen.svg"></a>
 </p>
 
-<p align="center"><code>v1.7.0-furina</code> · Upstream Base: <code>WhiskeySockets/Baileys v7.0.0-rc14</code> · <code>Node.js >= 22.0.0</code></p>
+<p align="center"><code>v1.8.0-furina-rc.1</code> · Upstream Base: <code>WhiskeySockets/Baileys v7.0.0-rc14</code> · <code>Node.js >= 22.0.0</code></p>
 
 > [!CAUTION]
 > **Breaking changes:** Baileys v7 (`7.0.0-rc14`) memperkenalkan perubahan besar pada koneksi,
@@ -24,7 +24,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
 
 ### Informasi Versi & Basis Fork
 
-- **Versi Paket Fork:** `@vanzzz/furina-baileys@1.7.0-furina` (output dual CommonJS & ESM, TypeScript 5.9).
+- **Versi Paket Fork:** `@vanzzz/furina-baileys@1.8.0-furina-rc.1` (output dual CommonJS & ESM, TypeScript 5.9).
 - **Titik & Asal Fork Upstream:** Di-fork dari repositori resmi [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) pada tag rilis **[v7.0.0-rc14](https://github.com/WhiskeySockets/Baileys/releases/tag/v7.0.0-rc14)** (commit sinkronisasi `7e7b075`), yaitu rilis kandidat ke-14 dari generasi Baileys v7 yang menjadi titik potong terakhir sebelum pengembangan mandiri fork ini.
 - **Karakteristik Basis `v7.0.0-rc14`:** Merombak protokol WhatsApp Web ke arsitektur Baileys v7 dengan dukungan identitas ganda LID (`@lid`) dan PN (`@s.whatsapp.net`) lewat `remoteJidAlt`, pembaruan skema protobuf `WAProto`, mekanisme *Trusted Contact token* (`tctoken`), serta penyesuaian siklus sinkronisasi *App State* dan *Auth State*.
 - **Syarat Runtime Fork:** `Node.js >= 22.0.0` (Node.js 20 sudah End-of-Life; menggunakan dependensi murni JavaScript tanpa kompilasi native wajib sehingga ringan dijalankan di VPS maupun Termux Android).
@@ -150,6 +150,54 @@ const sockBusiness = await start('session-business', Browsers.businessAndroid('C
 > ditolak atau terputus.
 
 ---
+
+## 🧩 ESM Quick Start: Crash-Safe Auth Store (1.8.0-furina-rc.1)
+
+```js
+import { makeWASocket, useMultiFileAuthState, createSafeSaveCreds } from '@vanzzz/furina-baileys'
+
+const { state, saveCreds } = await useMultiFileAuthState('./auth_info', {
+  onCorruptKey: 'quarantine',
+  lockSession: true,
+  onRecovery: (e) => console.warn('auth recovery:', e.type, e.quarantinedTo)
+})
+
+const safeSaveCreds = createSafeSaveCreds(saveCreds, {
+  onError: (err) => console.error('saveCreds failed:', err)
+})
+
+const sock = makeWASocket({ auth: state })
+sock.ev.on('creds.update', safeSaveCreds)
+```
+
+Atomic writes (`.tmp` + `fsync` + `rename`), validated rotating `creds.json.bak`,
+quarantine retention (max 20 `.corrupt-*`), and stale-PID session lock protect sessions
+on Termux/VPS. Lihat [docs/auth-stores.md](../docs/auth-stores.md).
+
+## 🧩 ESM Quick Start: Pure-JS PostgreSQL Auth Store
+
+```bash
+npm install pg
+```
+
+```js
+import { makeWASocket, usePostgreSQLAuthState } from '@vanzzz/furina-baileys'
+
+const { state, saveCreds, close } = await usePostgreSQLAuthState(
+  { connectionString: process.env.DATABASE_URL },
+  { lockSession: true }
+)
+
+const sock = makeWASocket({ auth: state })
+sock.ev.on('creds.update', saveCreds)
+
+// saat bot mati:
+await close()
+```
+
+`pg` adalah pure JavaScript (tanpa `node-gyp`). Lihat [docs/auth-stores.md](../docs/auth-stores.md)
+untuk SQLite (`WAL` + `synchronous=FULL`), MongoDB, Redis, NekoDB, `migrateAuthState`,
+dan `exportAuthState` / `importAuthState`.
 
 ## 📦 Contoh Penggunaan CommonJS (require)
 
