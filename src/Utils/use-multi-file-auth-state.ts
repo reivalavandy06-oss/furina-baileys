@@ -10,6 +10,9 @@ import {
 	readCredsFile,
 	readDecodedRecord,
 	sweepTempFiles,
+	pruneQuarantineFiles,
+	acquireSessionLock,
+	releaseSessionLock,
 	withFileLock,
 	writeCredsFile,
 	type FileAuthOptions
@@ -38,7 +41,9 @@ export const useMultiFileAuthState = async (
 
 	const writeKey = (data: unknown, file: string) => {
 		const filePath = pathOf(file)
-		return withFileLock(filePath, () => atomicWriteFile(filePath, JSON.stringify(data, BufferJSON.replacer), durableKeys))
+		return withFileLock(filePath, () =>
+			atomicWriteFile(filePath, JSON.stringify(data, BufferJSON.replacer), durableKeys)
+		)
 	}
 
 	const readKey = <T extends keyof SignalDataTypeMap>(type: T, file: string) =>
@@ -73,43 +78,50 @@ export const useMultiFileAuthState = async (
 	}
 
 	await sweepTempFiles(folder)
+	await pruneQuarantineFiles(folder, options.maxQuarantineFiles)
+	if (options.lockSession) await acquireSessionLock(folder)
 
-	// A missing file is a new session. A corrupt one is restored from the backup or throws:
-	// it is never silently replaced by fresh credentials.
-	const loaded = await readCredsFile(pathOf(CREDS_FILE), options)
-	const creds = (loaded ? loaded.value : initAuthCreds()) as AuthenticationCreds
+	try {
+		// A missing file is a new session. A corrupt one is restored from the backup or throws:
+		// it is never silently replaced by fresh credentials.
+		const loaded = await readCredsFile(pathOf(CREDS_FILE), options)
+		const creds = (loaded ? loaded.value : initAuthCreds()) as AuthenticationCreds
 
-	return {
-		state: {
-			creds,
-			keys: {
-				get: async (type, ids) => {
-					const data: { [_: string]: SignalDataTypeMap[typeof type] } = {}
-					await Promise.all(
-						ids.map(async id => {
-							const value = await readKey(type, `${type}-${id}.json`)
-							data[id] = (value ?? null) as SignalDataTypeMap[typeof type]
-						})
-					)
+		return {
+			state: {
+				creds,
+				keys: {
+					get: async (type, ids) => {
+						const data: { [_: string]: SignalDataTypeMap[typeof type] } = {}
+						await Promise.all(
+							ids.map(async id => {
+								const value = await readKey(type, `${type}-${id}.json`)
+								data[id] = (value ?? null) as SignalDataTypeMap[typeof type]
+							})
+						)
 
-					return data
-				},
-				set: async data => {
-					const tasks: Promise<void>[] = []
-					for (const category in data) {
-						for (const id in data[category as keyof SignalDataTypeMap]) {
-							const value = data[category as keyof SignalDataTypeMap]![id]
-							const file = `${category}-${id}.json`
-							tasks.push(value ? writeKey(value, file) : removeKey(file))
+						return data
+					},
+					set: async data => {
+						const tasks: Promise<void>[] = []
+						for (const category in data) {
+							for (const id in data[category as keyof SignalDataTypeMap]) {
+								const value = data[category as keyof SignalDataTypeMap]![id]
+								const file = `${category}-${id}.json`
+								tasks.push(value ? writeKey(value, file) : removeKey(file))
+							}
 						}
-					}
 
-					await Promise.all(tasks)
+						await Promise.all(tasks)
+					}
 				}
+			},
+			saveCreds: async () => {
+				return writeCredsFile(pathOf(CREDS_FILE), JSON.stringify(creds, BufferJSON.replacer))
 			}
-		},
-		saveCreds: async () => {
-			return writeCredsFile(pathOf(CREDS_FILE), JSON.stringify(creds, BufferJSON.replacer))
 		}
+	} catch (error) {
+		if (options.lockSession) await releaseSessionLock(folder).catch(() => undefined)
+		throw error
 	}
 }

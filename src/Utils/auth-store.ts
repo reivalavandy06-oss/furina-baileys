@@ -38,6 +38,9 @@ import {
 	listRecordFiles,
 	quarantineFile,
 	sweepTempFiles,
+	pruneQuarantineFiles,
+	acquireSessionLock,
+	releaseSessionLock,
 	withFileLock,
 	writeCredsFile,
 	readCredsFile,
@@ -189,6 +192,8 @@ export const createFileAuthStore = async (folder: string, options: FileAuthOptio
 	}
 	if (!info) await mkdir(folder, { recursive: true })
 	await sweepTempFiles(folder)
+	await pruneQuarantineFiles(folder, options.maxQuarantineFiles)
+	if (options.lockSession) await acquireSessionLock(folder)
 
 	const path = (key: string) => join(folder, safeFileName(key))
 
@@ -237,7 +242,12 @@ export const createFileAuthStore = async (folder: string, options: FileAuthOptio
 		quarantine: key => {
 			const file = path(key)
 			return withFileLock(file, () => quarantineFile(file))
-		}
+		},
+		close: options.lockSession
+			? closeOnce(async () => {
+					await releaseSessionLock(folder)
+				})
+			: undefined
 	}
 }
 
@@ -360,6 +370,8 @@ export const useSQLiteAuthState = async (
 	const db = new Database(path)
 	const close = closeOnce(() => db.close?.())
 	return closeAfterFailedInitialization(async () => {
+		db.prepare('PRAGMA journal_mode = WAL').run()
+		db.prepare('PRAGMA synchronous = FULL').run()
 		db.prepare('CREATE TABLE IF NOT EXISTS ' + identifier + ' (key TEXT PRIMARY KEY, value TEXT)').run()
 		return exposeLegacyAuthenticationState(
 			manageAuthenticationState(await makeAuthStateFromStore(createSQLiteAuthStore(db, table)), close)
@@ -554,3 +566,45 @@ export {
 	type PostgresClientLike,
 	type PostgreSQLAuthOptions
 } from './auth/postgres-auth'
+
+export interface SafeSaveCredsOptions {
+	maxRetries?: number
+	delayMs?: number
+	onError?: (error: unknown) => void
+}
+
+export const createSafeSaveCreds = (
+	saveCreds: () => Promise<void>,
+	options: SafeSaveCredsOptions = {}
+): (() => Promise<void>) => {
+	const maxRetries = options.maxRetries ?? 3
+	const delayMs = options.delayMs ?? 200
+	let pending: Promise<void> | null = null
+
+	const run = async () => {
+		let attempt = 0
+		let lastError: unknown
+		while (attempt <= maxRetries) {
+			try {
+				await saveCreds()
+				return
+			} catch (error) {
+				lastError = error
+				if (attempt === maxRetries) break
+				await new Promise(resolve => setTimeout(resolve, delayMs * Math.pow(2, attempt)))
+				attempt++
+			}
+		}
+		try {
+			options.onError?.(lastError)
+		} catch {}
+	}
+
+	return () => {
+		if (pending) return pending
+		pending = run().finally(() => {
+			pending = null
+		})
+		return pending
+	}
+}

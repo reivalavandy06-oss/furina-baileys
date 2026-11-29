@@ -479,3 +479,9 @@ const { state, saveCreds } = await usePostgreSQLAuthState({ connectionString: pr
 ```
 
 `createPostgreSQLAuthStore(pool)` juga tersedia. Driver `pg` adalah optional peer dependency (pure JS).
+
+### Resilience helpers
+
+- `createSafeSaveCreds(saveCreds, options?)`: coalesced retry/backoff wrapper for `saveCreds` with optional `onError` callback (prevents unhandled rejections during outages).
+- Cross-process session lock: `lockSession: true` in `FileAuthOptions` / `PostgreSQLAuthOptions` (file uses `.session.lock` with stale-PID reclaim; PostgreSQL uses `pg_try_advisory_lock`).
+- Quarantine retention: `maxQuarantineFiles` (default 20) bounds `.corrupt-*` files.

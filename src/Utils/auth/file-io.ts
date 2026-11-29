@@ -88,6 +88,10 @@ export interface AuthRecoveryOptions {
 export interface FileAuthOptions extends AuthRecoveryOptions {
 	/** fsync Signal key files too (default true). creds.json is always fsynced. */
 	fsyncKeys?: boolean
+	/** Enable a cross-process session lock for the folder (default false). */
+	lockSession?: boolean
+	/** Maximum number of `.corrupt-*` files retained (default 20). */
+	maxQuarantineFiles?: number
 }
 
 export const emitRecovery = (options: AuthRecoveryOptions, event: RecoveryEvent): void => {
@@ -345,6 +349,71 @@ export const sweepTempFiles = async (folder: string): Promise<void> => {
 				return withFileLock(file, () => unlink(file)).catch(() => undefined)
 			})
 	)
+}
+
+const MAX_QUARANTINE_DEFAULT = 20
+
+/** Bounds `.corrupt-*` files to at most `max` (default 20), deleting the oldest. */
+export const pruneQuarantineFiles = async (folder: string, max = MAX_QUARANTINE_DEFAULT): Promise<void> => {
+	const names = (await readdir(folder)).filter(name => name.includes(QUARANTINE_MARK) && isAuthFileName(name))
+	if (names.length <= max) return
+	// Sort by the timestamp embedded in the quarantine name (corrupt-<ts>-<seq>).
+	const sorted = names.slice().sort((a, b) => {
+		const ta = Number((a.match(/corrupt-(\d+)-/) || [])[1] || 0)
+		const tb = Number((b.match(/corrupt-(\d+)-/) || [])[1] || 0)
+		return ta - tb
+	})
+	const toDelete = sorted.slice(0, sorted.length - max)
+	await Promise.all(
+		toDelete.map(name => {
+			const file = join(folder, name)
+			return withFileLock(file, () => unlink(file)).catch(() => undefined)
+		})
+	)
+}
+
+// ── cross-process session lock (opt-in) ──────────────────────────────────
+
+import { writeFile as _writeFile } from 'fs/promises'
+
+const lockFileName = (folder: string) => join(folder, '.session.lock')
+
+const isPidAlive = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0)
+		return true
+	} catch {
+		return false
+	}
+}
+
+export const acquireSessionLock = async (folder: string): Promise<void> => {
+	const file = lockFileName(folder)
+	let existing: string | null = null
+	try {
+		existing = await readFile(file, 'utf-8')
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
+	}
+	if (existing) {
+		const match = existing.match(/^pid=(\d+)/)
+		const pid = match ? Number(match[1]) : NaN
+		if (!Number.isNaN(pid) && isPidAlive(pid) && pid !== process.pid) {
+			throw new Error(`Session folder is locked by another process (pid ${pid})`)
+		}
+		// stale lock from dead process: reclaim
+	}
+	await _writeFile(file, `pid=${process.pid}\ntimestamp=${Date.now()}\n`, { encoding: 'utf-8' })
+}
+
+export const releaseSessionLock = async (folder: string): Promise<void> => {
+	const file = lockFileName(folder)
+	try {
+		const content = await readFile(file, 'utf-8')
+		if (content.includes(`pid=${process.pid}`)) await unlink(file).catch(() => undefined)
+	} catch {
+		// ignore
+	}
 }
 
 /** Record files only: no `.bak`, `.tmp`, `.corrupt-*` and nothing that is not JSON. */

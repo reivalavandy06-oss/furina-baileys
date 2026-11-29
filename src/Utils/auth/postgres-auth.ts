@@ -40,6 +40,7 @@ export interface PostgreSQLAuthOptions extends AuthRecoveryOptions {
 	schema?: string
 	autoCreate?: boolean
 	ownership?: 'owned' | 'borrowed'
+	lockSession?: boolean
 	maxRetries?: number
 	retryDelayMs?: number
 }
@@ -161,8 +162,16 @@ export const usePostgreSQLAuthState = async (
 	}
 
 	const close = closeOnce(async () => {
+		if (advisoryLocked) await client.query('SELECT pg_advisory_unlock($1)', [42]).catch(() => undefined)
 		if (owned) await client.end?.()
 	})
+
+	let advisoryLocked = false
+	if (options.lockSession) {
+		const res = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [42])
+		advisoryLocked = Boolean(res.rows?.[0]?.locked)
+		if (!advisoryLocked) throw new Error('PostgreSQL session lock is held by another process')
+	}
 
 	const init = async () => {
 		if (options.autoCreate !== false) {

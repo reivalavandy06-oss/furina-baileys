@@ -2,6 +2,7 @@ import makeWASocket from './Socket/index'
 
 export * from '../WAProto/index.js'
 export * from './Utils'
+export { createSafeSaveCreds, type SafeSaveCredsOptions } from './Utils/auth-store'
 export * from './Types'
 export * from './Defaults'
 export * from './WABinary'
