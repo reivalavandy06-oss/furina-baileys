@@ -569,3 +569,28 @@ AGENTS.md must become the reliable starting point for future AI coding agents wo
 It must reflect the actual repository, protect existing consumers, preserve protocol and authentication invariants, and prevent agents from repeating previously discovered mistakes.
 
 Accuracy is more important than document length.
+
+---
+
+## POST-CODE SECURITY & SOCKET CLI WORKFLOW (UPDATED FOR v1.7.0-furina+)
+
+1. **Current Baseline & Runtime:**
+   - Stable release line starts at `1.7.0-furina` (`@latest`), targeting `Node.js >= 22.0.0`, dual CJS/ESM output, and Node 22 GitHub Actions workflows (`build.yml`, `lint.yml`, `test.yml`).
+   - Always inspect `git status --short`, `package.json`, and relevant tests before editing; never assume static test counts.
+
+2. **Subprocess & Input Hardening Invariant:**
+   - Never introduce `child_process.exec`, `execSync`, `shell: true`, `eval()`, `new Function()`, or `vm.runIn*` in `src/`.
+   - External binaries (such as `ffmpeg` in `src/Utils/messages-media.ts`) must use `child_process.execFile` with explicit argument arrays, strict input validation (rejecting null bytes, leading `-` option flags, and invalid formats), and a bounded timeout.
+
+3. **Mandatory Post-Code Security Verification (Quota-Safe):**
+   - After every bug fix, feature addition, or dependency change, run:
+     `yarn build && npm run security:check`
+   - Run Socket CLI in quota-safe dry-run mode for routine edits:
+     `socket scan create --no-banner --dry-run`
+   - Reserve full non-dry-run uploads (`socket scan create --no-banner`) strictly for pre-release verification so the organization's monthly scan quota is preserved.
+   - Before adding any new dependency to `package.json`, verify its health via:
+     `socket package score npm <package-name> --markdown`
+
+4. **Pre-Publish & Secret Hygiene:**
+   - Never read, log, commit, or hardcode `.env`, `SOCKET_CLI_API_TOKEN`, `auth_info/`, `auth_info_business/`, `config.json`, or `*.tgz`.
+   - Before `npm publish`, confirm that `CodeQL` and `Socket Security: Project Report` pass on `master` via `gh api repos/reivalavandy06-oss/furina-baileys/commits/HEAD/check-runs`.
