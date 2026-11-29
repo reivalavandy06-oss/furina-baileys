@@ -470,3 +470,12 @@ await closeAuthState(auth)
 - [Troubleshooting](troubleshooting.md) — Masalah umum, reconnect, session, rate limit, delivery, quarantine.
 - [Lisensi](license.md) — Detail lisensi Apache-2.0 dan kewajiban atribusi.
 - [Credits](credits.md) — Kredit dan atribusi proyek.
+
+### PostgreSQL
+
+```javascript
+const { usePostgreSQLAuthState } = require('@vanzzz/furina-baileys')
+const { state, saveCreds } = await usePostgreSQLAuthState({ connectionString: process.env.DATABASE_URL })
+```
+
+`createPostgreSQLAuthStore(pool)` juga tersedia. Driver `pg` adalah optional peer dependency (pure JS).

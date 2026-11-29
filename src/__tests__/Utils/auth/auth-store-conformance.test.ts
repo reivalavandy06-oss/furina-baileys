@@ -7,11 +7,12 @@ import {
 	CREDS_KEY,
 	createFileAuthStore,
 	createMongoAuthStore,
+	createPostgreSQLAuthStore,
 	createRedisAuthStore,
 	createSQLiteAuthStore
 } from '../../../Utils/auth-store'
 import { createNekoDBAuthStore } from '../../../Utils/auth/nekodb-auth'
-import { makeFakeMongoCollection, makeFakeNekoDB, makeFakeRedis, makeFakeSqlite } from './mock-stores'
+import { makeFakeMongoCollection, makeFakeNekoDB, makeFakePostgres, makeFakeRedis, makeFakeSqlite } from './mock-stores'
 
 let seq = 0
 const tmpFolder = () => `/tmp/furina-conformance-${process.pid}-${++seq}-${Math.random().toString(36).slice(2, 6)}`
@@ -216,6 +217,12 @@ describe('AuthStore adapter conformance', () => {
 	runConformanceSuite(
 		sharedAdapter('nekodb', makeFakeNekoDB, backing => createNekoDBAuthStore(backing, 'baileys_auth'))
 	)
+
+	runConformanceSuite(
+		sharedAdapter('postgresql', makeFakePostgres, backing =>
+			createPostgreSQLAuthStore(backing, { table: 'furina_auth' })
+		)
+	)
 })
 
 describe('auth store backend labels', () => {
@@ -227,6 +234,7 @@ describe('auth store backend labels', () => {
 		expect(createRedisAuthStore(makeFakeRedis(), 'furina:auth:').backend).toBe('redis')
 		expect(createMongoAuthStore(makeFakeMongoCollection()).backend).toBe('mongodb')
 		expect(createNekoDBAuthStore(makeFakeNekoDB()).backend).toBe('nekodb')
+		expect(createPostgreSQLAuthStore(makeFakePostgres()).backend).toBe('postgresql')
 
 		await cleanup([tmpFolder()])
 	})

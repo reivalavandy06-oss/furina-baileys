@@ -120,7 +120,9 @@ export const makeAuthStateFromStore = async (
 		const capable = store as Partial<QuarantineCapable>
 		const quarantinedTo = typeof capable.quarantine === 'function' ? await capable.quarantine(key) : null
 		// emitRecovery not imported here; keep parity with file-io by no-op emit (options.onRecovery handled by caller if needed)
-		try { options.onRecovery?.({ type: 'key-quarantined', key, reason: error, quarantinedTo }) } catch {}
+		try {
+			options.onRecovery?.({ type: 'key-quarantined', key, reason: error, quarantinedTo })
+		} catch {}
 	}
 
 	return {
@@ -455,7 +457,8 @@ export const createRedisAuthStore = (
 		const deleted = await client.del([prefix + key])
 		return typeof deleted === 'number' ? deleted > 0 : true
 	},
-	keys: async () => (await client.keys(`${prefix}*`)).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)),
+	keys: async () =>
+		(await client.keys(`${prefix}*`)).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)),
 	clear: async () => {
 		const escapedPrefix = prefix.replace(/\\/g, '\\\\').replace(/[*?[\]]/g, '\\$&')
 		const pattern = `${escapedPrefix}*`
@@ -544,3 +547,10 @@ interface RedisClientLike {
 	keys: (pattern: string) => Promise<string[]>
 	quit: () => Promise<void>
 }
+
+export {
+	createPostgreSQLAuthStore,
+	usePostgreSQLAuthState,
+	type PostgresClientLike,
+	type PostgreSQLAuthOptions
+} from './auth/postgres-auth'

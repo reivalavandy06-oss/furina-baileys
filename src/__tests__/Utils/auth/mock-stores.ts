@@ -299,3 +299,67 @@ export interface Marker {
 }
 
 export const parseMarker = (raw: string | null): Marker => JSON.parse(String(raw)) as Marker
+
+/** `pg`-shaped stand-in for the PostgreSQL adapter. */
+export const makeFakePostgres = () => {
+	const rows = new Map<string, string>()
+
+	return {
+		query: async (text: string, params?: unknown[]) => {
+			const t = text.trim().toUpperCase()
+			if (t.startsWith('SELECT')) {
+				if (params && Array.isArray(params[0])) {
+					const keys = params[0] as string[]
+					return { rows: keys.filter(k => rows.has(k)).map(k => ({ key: k, value: rows.get(k) })), rowCount: 0 }
+				}
+				if (params && params.length === 1) {
+					const v = rows.get(String(params[0]))
+					return { rows: v === undefined ? [] : [{ value: v }], rowCount: v === undefined ? 0 : 1 }
+				}
+				if (t.includes('VALUE'))
+					return { rows: [...rows.entries()].map(([key, value]) => ({ key, value })), rowCount: rows.size }
+				return { rows: [...rows.keys()].map(key => ({ key })), rowCount: rows.size }
+			}
+			if (t.startsWith('INSERT INTO')) {
+				const key = String(params?.[0])
+				const value = String(params?.[1])
+				rows.set(key, value)
+				return { rows: [], rowCount: 1 }
+			}
+			if (t.startsWith('DELETE FROM')) {
+				if (params && params.length === 2) {
+					const key = String(params[0])
+					const expected = String(params[1])
+					if (rows.get(key) === expected) {
+						rows.delete(key)
+						return { rows: [], rowCount: 1 }
+					}
+					return { rows: [], rowCount: 0 }
+				}
+				if (params && params.length === 1) {
+					const existed = rows.delete(String(params[0]))
+					return { rows: [], rowCount: existed ? 1 : 0 }
+				}
+				// clear: DELETE FROM table (no params)
+				const n = rows.size
+				rows.clear()
+				return { rows: [], rowCount: n }
+			}
+			if (t.startsWith('UPDATE')) {
+				const replacement = String(params?.[0])
+				const key = String(params?.[1])
+				const expected = String(params?.[2])
+				if (rows.get(key) === expected) {
+					rows.set(key, replacement)
+					return { rows: [], rowCount: 1 }
+				}
+				return { rows: [], rowCount: 0 }
+			}
+			if (t.startsWith('CREATE TABLE')) {
+				return { rows: [], rowCount: 0 }
+			}
+			return { rows: [], rowCount: 0 }
+		},
+		end: async () => undefined
+	}
+}
