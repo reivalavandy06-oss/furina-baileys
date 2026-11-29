@@ -39,7 +39,7 @@ describe('process interruption with isolated synthetic file records', () => {
 				if (point === 'verify') expect(count).toBe(100)
 				if (point === 'rollback') expect(count).toBeGreaterThan(0)
 				await migrateAuthState(source, destination)
-				expect(await destination.get('record-99')).toBe('synthetic-99')
+				expect(await destination.get('session-99.json')).toBe('synthetic-99')
 				expect(await destination.get('sentinel')).toBe('retained')
 			} finally {
 				clearTimeout(timer)

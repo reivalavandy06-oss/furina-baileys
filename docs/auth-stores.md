@@ -47,6 +47,17 @@ const { state, saveCreds } = await useMultiFileAuthState('./auth_info')
 `createFileAuthStore(folder)` juga tersedia bila Anda ingin memakai backend file
 secara eksplisit lewat kontrak `AuthStore`.
 
+`useMultiFileAuthState(folder, options)` dan `createFileAuthStore(folder, options)`
+menerima `FileAuthOptions`:
+
+- `onCorruptKey: 'throw' | 'quarantine'` (default `'throw'`): perilaku saat record
+  Signal corrupt. `'quarantine'` memindahkan file corrupt ke `*.corrupt-*` dan
+  memperlakukannya sebagai hilang (Signal rebuild). Error I/O tidak pernah
+  dikarantina.
+- `onRecovery`: callback saat `creds.json` dipulihkan dari `.bak` atau key
+  dikarantina.
+- `fsyncKeys`: fsync file key Signal (default `true`); `creds.json` selalu fsync.
+
 ### SQLite
 
 Install driver secara manual (tidak dideklarasikan sebagai peer):

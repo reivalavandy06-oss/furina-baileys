@@ -1,86 +1,64 @@
-import { Mutex } from 'async-mutex'
-import { mkdir, readFile, stat, unlink, writeFile } from 'fs/promises'
+import { mkdir, stat, unlink } from 'fs/promises'
 import { join } from 'path'
 import { proto } from '../../WAProto/index.js'
 import type { AuthenticationCreds, AuthenticationState, SignalDataTypeMap } from '../Types'
 import { initAuthCreds } from './auth-utils'
 import { BufferJSON } from './generics'
-import { assertCredentialsObject, missingFileOnly, parseAuthRecord } from './auth/read-validation'
+import {
+	atomicWriteFile,
+	CREDS_FILE,
+	readCredsFile,
+	readDecodedRecord,
+	sweepTempFiles,
+	withFileLock,
+	writeCredsFile,
+	type FileAuthOptions
+} from './auth/file-io'
+import { missingFileOnly, parseAuthRecord } from './auth/read-validation'
 
-// We need to lock files due to the fact that we are using async functions to read and write files
-// https://github.com/WhiskeySockets/Baileys/issues/794
-// https://github.com/nodejs/node/issues/26338
-// Use a Map to store mutexes for each file path
-const fileLocks = new Map<string, Mutex>()
-
-// Get or create a mutex for a specific file path
-const getFileLock = (path: string): Mutex => {
-	let mutex = fileLocks.get(path)
-	if (!mutex) {
-		mutex = new Mutex()
-		fileLocks.set(path, mutex)
-	}
-
-	return mutex
-}
+export type { FileAuthOptions }
 
 /**
  * stores the full authentication state in a single folder.
  * Far more efficient than singlefileauthstate
  *
- * Again, I wouldn't endorse this for any production level use other than perhaps a bot.
- * Would recommend writing an auth state for use with a proper SQL or No-SQL DB
+ * Every write is atomic (tmp + fsync + rename), `creds.json` keeps a validated
+ * `creds.json.bak`, and a corrupt `creds.json` is restored from it instead of being
+ * replaced by fresh credentials. Per-file locks are reference counted.
+ *
+ * Keep the folder on the device's internal storage (for Termux: under $HOME, not /sdcard).
  * */
 export const useMultiFileAuthState = async (
-	folder: string
+	folder: string,
+	options: FileAuthOptions = {}
 ): Promise<{ state: AuthenticationState; saveCreds: () => Promise<void> }> => {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	const writeData = async (data: any, file: string) => {
-		const filePath = join(folder, fixFileName(file)!)
-		const mutex = getFileLock(filePath)
+	const fixFileName = (file: string) => file.replace(/\//g, '__').replace(/:/g, '-')
+	const pathOf = (file: string) => join(folder, fixFileName(file))
+	const durableKeys = options.fsyncKeys !== false
 
-		return mutex.acquire().then(async release => {
-			try {
-				await writeFile(filePath, JSON.stringify(data, BufferJSON.replacer))
-			} finally {
-				release()
-			}
-		})
+	const writeKey = (data: unknown, file: string) => {
+		const filePath = pathOf(file)
+		return withFileLock(filePath, () => atomicWriteFile(filePath, JSON.stringify(data, BufferJSON.replacer), durableKeys))
 	}
 
-	const readData = async (file: string) => {
-		try {
-			const filePath = join(folder, fixFileName(file)!)
-			const mutex = getFileLock(filePath)
-
-			return await mutex.acquire().then(async release => {
-				try {
-					const data = await readFile(filePath, { encoding: 'utf-8' })
-					return parseAuthRecord(data)
-				} finally {
-					release()
+	const readKey = <T extends keyof SignalDataTypeMap>(type: T, file: string) =>
+		readDecodedRecord(
+			pathOf(file),
+			file,
+			raw => {
+				const value = parseAuthRecord(raw)
+				if (type === 'app-state-sync-key' && value) {
+					return proto.Message.AppStateSyncKeyData.fromObject(value)
 				}
-			})
-		} catch (error) {
-			missingFileOnly(error)
-			return undefined
-		}
-	}
 
-	const removeData = async (file: string) => {
-		try {
-			const filePath = join(folder, fixFileName(file)!)
-			const mutex = getFileLock(filePath)
+				return value
+			},
+			options
+		)
 
-			return mutex.acquire().then(async release => {
-				try {
-					await unlink(filePath)
-				} catch {
-				} finally {
-					release()
-				}
-			})
-		} catch {}
+	const removeKey = async (file: string) => {
+		const filePath = pathOf(file)
+		await withFileLock(filePath, () => unlink(filePath)).catch(() => undefined)
 	}
 
 	const folderInfo = await stat(folder).catch(missingFileOnly)
@@ -94,12 +72,12 @@ export const useMultiFileAuthState = async (
 		await mkdir(folder, { recursive: true })
 	}
 
-	const fixFileName = (file?: string) => file?.replace(/\//g, '__')?.replace(/:/g, '-')
+	await sweepTempFiles(folder)
 
-	const loaded = await readData('creds.json')
-	const parsed = loaded === undefined ? initAuthCreds() : loaded
-	assertCredentialsObject(parsed)
-	const creds = parsed as AuthenticationCreds
+	// A missing file is a new session. A corrupt one is restored from the backup or throws:
+	// it is never silently replaced by fresh credentials.
+	const loaded = await readCredsFile(pathOf(CREDS_FILE), options)
+	const creds = (loaded ? loaded.value : initAuthCreds()) as AuthenticationCreds
 
 	return {
 		state: {
@@ -109,11 +87,7 @@ export const useMultiFileAuthState = async (
 					const data: { [_: string]: SignalDataTypeMap[typeof type] } = {}
 					await Promise.all(
 						ids.map(async id => {
-							let value = await readData(`${type}-${id}.json`)
-							if (type === 'app-state-sync-key' && value) {
-								value = proto.Message.AppStateSyncKeyData.fromObject(value)
-							}
-
+							const value = await readKey(type, `${type}-${id}.json`)
 							data[id] = (value ?? null) as SignalDataTypeMap[typeof type]
 						})
 					)
@@ -126,7 +100,7 @@ export const useMultiFileAuthState = async (
 						for (const id in data[category as keyof SignalDataTypeMap]) {
 							const value = data[category as keyof SignalDataTypeMap]![id]
 							const file = `${category}-${id}.json`
-							tasks.push(value ? writeData(value, file) : removeData(file))
+							tasks.push(value ? writeKey(value, file) : removeKey(file))
 						}
 					}
 
@@ -135,7 +109,7 @@ export const useMultiFileAuthState = async (
 			}
 		},
 		saveCreds: async () => {
-			return writeData(creds, 'creds.json')
+			return writeCredsFile(pathOf(CREDS_FILE), JSON.stringify(creds, BufferJSON.replacer))
 		}
 	}
 }

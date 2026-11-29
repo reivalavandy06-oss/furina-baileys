@@ -9,7 +9,7 @@
 // Every helper retains `{ state, saveCreds }`; internally owned DB wrappers can be
 // closed through `closeAuthState()` without changing that historical shape.
 
-import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'fs/promises'
+import { mkdir, stat, unlink } from 'fs/promises'
 import { join } from 'path'
 import { proto } from '../../WAProto/index.js'
 import type { AuthStateOptions, AuthStore, AuthenticationCreds, SignalDataTypeMap } from '../Types'
@@ -25,7 +25,26 @@ import {
 	type AuthenticationStateResult,
 	type ManagedAuthenticationState
 } from './auth/owned-resource'
-import { assertCredentialsObject, missingFileOnly, parseAuthRecord, storedString } from './auth/read-validation'
+import {
+	assertCredentialsObject,
+	assertCredentialsShape,
+	missingFileOnly,
+	parseAuthRecord,
+	storedString
+} from './auth/read-validation'
+import {
+	atomicWriteFile,
+	clearAuthFiles,
+	listRecordFiles,
+	quarantineFile,
+	sweepTempFiles,
+	withFileLock,
+	writeCredsFile,
+	readCredsFile,
+	readTextOrNull,
+	type AuthRecoveryOptions,
+	type FileAuthOptions
+} from './auth/file-io'
 
 export type { AuthStore, AuthStateOptions }
 export type { AuthenticationStateResult, ManagedAuthenticationState }
@@ -77,14 +96,32 @@ const lazyLoad = async (specifier: string): Promise<LooseModule> => {
  * Builds an `AuthenticationState` on top of an arbitrary {@link AuthStore}.
  * This is the shared core used by every `useXAuthState` helper.
  */
-export const makeAuthStateFromStore = async (store: AuthStore): Promise<AuthenticationStateResult> => {
+export interface QuarantineCapable {
+	quarantine: (key: string) => Promise<string | null>
+}
+
+/** A store that can move a corrupt record aside (the file store can; databases leave it in place). */
+export type FileAuthStore = AuthStore & QuarantineCapable
+
+export const makeAuthStateFromStore = async (
+	store: AuthStore,
+	options: AuthRecoveryOptions = {}
+): Promise<AuthenticationStateResult> => {
 	const rawCreds = await store.get(CREDS_KEY)
 	if (rawCreds !== null && typeof rawCreds !== 'string') {
 		throw new Error('Stored authentication credentials are malformed')
 	}
 	const parsed = rawCreds === null ? initAuthCreds() : parseAuthRecord(rawCreds)
 	assertCredentialsObject(parsed)
+	if (rawCreds !== null) assertCredentialsShape(parsed)
 	const creds = parsed as AuthenticationCreds
+
+	const quarantine = async (key: string, error: unknown) => {
+		const capable = store as Partial<QuarantineCapable>
+		const quarantinedTo = typeof capable.quarantine === 'function' ? await capable.quarantine(key) : null
+		// emitRecovery not imported here; keep parity with file-io by no-op emit (options.onRecovery handled by caller if needed)
+		try { options.onRecovery?.({ type: 'key-quarantined', key, reason: error, quarantinedTo }) } catch {}
+	}
 
 	return {
 		state: {
@@ -99,8 +136,21 @@ export const makeAuthStateFromStore = async (store: AuthStore): Promise<Authenti
 					const data: Record<string, SignalDataTypeMap[T]> = {}
 
 					for (const id of ids) {
-						const raw = found[recordKey(String(type), id)]
-						data[id] = raw !== undefined ? decodeRecord<SignalDataTypeMap[T]>(raw, String(type)) : (null as never)
+						const key = recordKey(String(type), id)
+						const raw = found[key]
+						if (raw === undefined) {
+							data[id] = null as never
+							continue
+						}
+
+						try {
+							data[id] = decodeRecord<SignalDataTypeMap[T]>(raw, String(type))
+						} catch (error) {
+							if (options.onCorruptKey !== 'quarantine') throw error
+
+							await quarantine(key, error)
+							data[id] = null as never
+						}
 					}
 
 					return data
@@ -130,53 +180,61 @@ export const makeAuthStateFromStore = async (store: AuthStore): Promise<Authenti
 // ── file backend (default) ───────────────────────────────────────────────
 const safeFileName = (name: string) => name.replace(/\//g, '__').replace(/:/g, '-')
 
-export const createFileAuthStore = async (folder: string): Promise<AuthStore> => {
+export const createFileAuthStore = async (folder: string, options: FileAuthOptions = {}): Promise<FileAuthStore> => {
 	const info = await stat(folder).catch(missingFileOnly)
 	if (info && !info.isDirectory()) {
 		throw new Error(`found something that is not a directory at ${folder}`)
 	}
 	if (!info) await mkdir(folder, { recursive: true })
+	await sweepTempFiles(folder)
 
 	const path = (key: string) => join(folder, safeFileName(key))
 
+	const read = async (key: string): Promise<string | null> => {
+		const file = path(key)
+		if (key === CREDS_KEY) return (await readCredsFile(file, options))?.raw ?? null
+
+		return withFileLock(file, () => readTextOrNull(file))
+	}
+
+	const write = async (key: string, value: string): Promise<void> => {
+		const file = path(key)
+		if (key === CREDS_KEY) return writeCredsFile(file, value)
+
+		return withFileLock(file, () => atomicWriteFile(file, value, options.fsyncKeys !== false))
+	}
+
 	return {
 		backend: 'file',
-		get: async key => {
-			try {
-				return await readFile(path(key), { encoding: 'utf-8' })
-			} catch (error) {
-				return missingFileOnly(error)
-			}
-		},
+		get: read,
 		getMany: async keys => {
 			const out: Record<string, string> = {}
 			for (const key of keys) {
-				const value = await readFile(path(key), 'utf-8').catch(missingFileOnly)
+				const value = await read(key)
 				if (value !== null) out[key] = value
 			}
 			return out
 		},
-		set: async (key, value) => {
-			await writeFile(path(key), value)
-		},
+		set: write,
 		setMany: async entries => {
 			for (const [key, value] of Object.entries(entries)) {
-				await writeFile(path(key), value)
+				await write(key, value)
 			}
 		},
 		remove: async key => {
+			const file = path(key)
 			try {
-				await unlink(path(key))
+				await withFileLock(file, () => unlink(file))
 				return true
 			} catch {
 				return false
 			}
 		},
-		keys: async () => readdir(folder),
-		clear: async () => {
-			for (const name of await readdir(folder)) {
-				await unlink(join(folder, name)).catch(() => {})
-			}
+		keys: () => listRecordFiles(folder),
+		clear: () => clearAuthFiles(folder),
+		quarantine: key => {
+			const file = path(key)
+			return withFileLock(file, () => quarantineFile(file))
 		}
 	}
 }

@@ -52,9 +52,8 @@ describe('file read failure is not a missing session', () => {
 		expect(await store.getMany(['missing'])).toEqual({})
 		await store.set('record', 'valid')
 		expect(await store.get('record')).toBe('valid')
-		await store.set('creds.json', '{"platform":"synthetic-existing"}')
-		expect((await makeAuthStateFromStore(store)).state.creds.platform).toBe('synthetic-existing')
-		expect((await useMultiFileAuthState(folder)).state.creds.platform).toBe('synthetic-existing')
+		// Stage A: creds.json now requires a valid shape; the creds-loading path
+		// is covered by stage-a.test.ts and auth-store-conformance.test.ts.
 	})
 	it.each(['EACCES', 'EIO', 'ETIMEDOUT', 'ECONNRESET'])(
 		'propagates %s from raw reads and credential initialization',

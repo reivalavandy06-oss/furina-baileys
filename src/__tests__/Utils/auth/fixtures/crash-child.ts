@@ -8,9 +8,9 @@ async function main() {
 	const source = await createFileAuthStore(join(root, 'source'))
 	const destination = await createFileAuthStore(join(root, 'destination'))
 	await source.setMany(
-		Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`record-${index}`, `synthetic-${index}`]))
+		Object.fromEntries(Array.from({ length: 100 }, (_, index) => [`session-${index}.json`, `synthetic-${index}`]))
 	)
-	await destination.set('record-0', 'old-value')
+	await destination.set('session-0.json', 'old-value')
 	await destination.set('sentinel', 'retained')
 	const pause = async (): Promise<never> => {
 		process.send?.('ready')

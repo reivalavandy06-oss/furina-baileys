@@ -124,18 +124,18 @@ const runConformanceSuite = ({ label, makeStore, reset }: Adapter) => {
 			const storeA = await makeStore()
 			const storeB = await makeStore()
 
-			await storeA.set(CREDS_KEY, JSON.stringify({ marker: 'A' }))
+			await storeA.set('session-a.json', JSON.stringify({ marker: 'A' }))
 			await storeB.set('session-b.json', JSON.stringify({ marker: 'B' }))
 
-			expect(parse<{ marker: string }>(await storeA.get(CREDS_KEY))).toEqual({ marker: 'A' })
+			expect(parse<{ marker: string }>(await storeA.get('session-a.json'))).toEqual({ marker: 'A' })
 			expect(parse<{ marker: string }>(await storeB.get('session-b.json'))).toEqual({ marker: 'B' })
 
 			// writing through B leaves A's record byte-identical
 			await storeB.set('session-c.json', JSON.stringify({ marker: 'C' }))
-			expect(parse<{ marker: string }>(await storeA.get(CREDS_KEY))).toEqual({ marker: 'A' })
+			expect(parse<{ marker: string }>(await storeA.get('session-a.json'))).toEqual({ marker: 'A' })
 
 			// both records are readable through the *other* instance on the same backing
-			expect(parse<{ marker: string }>(await storeB.get(CREDS_KEY))).toEqual({ marker: 'A' })
+			expect(parse<{ marker: string }>(await storeB.get('session-a.json'))).toEqual({ marker: 'A' })
 			expect(parse<{ marker: string }>(await storeA.get('session-b.json'))).toEqual({ marker: 'B' })
 		})
 
@@ -196,10 +196,10 @@ describe('AuthStore adapter conformance', () => {
 			const left = await createFileAuthStore(folders[0]!)
 			const right = await createFileAuthStore(folders[1]!)
 
-			await left.set(CREDS_KEY, JSON.stringify({ marker: 'left' }))
+			await left.set('session-left.json', JSON.stringify({ marker: 'left' }))
 
-			expect(await right.get(CREDS_KEY)).toBeNull()
-			expect(parse<{ marker: string }>(await left.get(CREDS_KEY))).toEqual({ marker: 'left' })
+			expect(await right.get('session-left.json')).toBeNull()
+			expect(parse<{ marker: string }>(await left.get('session-left.json'))).toEqual({ marker: 'left' })
 		})
 	})
 
