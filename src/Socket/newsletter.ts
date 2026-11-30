@@ -1,3 +1,4 @@
+import { Boom } from '@hapi/boom'
 import type { NewsletterCreateResponse, SocketConfig, WAMediaUpload } from '../Types'
 import type { NewsletterMetadata, NewsletterUpdate } from '../Types'
 import { QueryIds, XWAPaths } from '../Types'
@@ -47,6 +48,28 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 
 	const executeWMexQuery = <T>(variables: Record<string, unknown>, queryId: string, dataPath: string): Promise<T> => {
 		return genericExecuteWMexQuery<T>(variables, queryId, dataPath, query, generateMessageTag)
+	}
+
+	const capturedGuard = config.guardNewsletterFollow
+	const capturedOnBlocked = config.onBlockedNewsletterFollow
+	const normalizedGuard =
+		Array.isArray(capturedGuard)
+			? new Set(capturedGuard.map(value => String(value).trim().toLowerCase()))
+			: capturedGuard instanceof Set
+				? new Set(Array.from(capturedGuard, value => String(value).trim().toLowerCase()))
+				: capturedGuard
+
+	const blockFollow = (targetJid: string, cause?: unknown): never => {
+		try {
+			config.logger?.warn({ jid: targetJid }, '[furina-antifolch] Blocked programmatic newsletterFollow')
+		} catch {}
+		try {
+			capturedOnBlocked?.(targetJid)
+		} catch {}
+		throw new Boom(`[furina-antifolch] Blocked programmatic newsletterFollow for ${targetJid}`, {
+			statusCode: 403,
+			data: cause ? { cause } : undefined
+		})
 	}
 
 	const newsletterUpdate = async (jid: string, updates: NewsletterUpdate) => {
@@ -101,8 +124,32 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			return parseNewsletterMetadata(result)
 		},
 
-		newsletterFollow: (jid: string) => {
-			return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
+		newsletterFollow: async (jid: string) => {
+			const normalizedJid = typeof jid === 'string' ? jid.trim() : ''
+			if (!normalizedJid) {
+				throw new Boom('[furina-antifolch] Invalid newsletter JID', { statusCode: 400 })
+			}
+
+			if (normalizedGuard === true) {
+				blockFollow(normalizedJid)
+			}
+
+			if (normalizedGuard instanceof Set) {
+				if (!normalizedGuard.has(normalizedJid.toLowerCase())) {
+					blockFollow(normalizedJid)
+				}
+			} else if (typeof normalizedGuard === 'function') {
+				try {
+					const allowed = await normalizedGuard(normalizedJid)
+					if (!allowed) {
+						blockFollow(normalizedJid)
+					}
+				} catch (error) {
+					blockFollow(normalizedJid, error)
+				}
+			}
+
+			return executeWMexQuery({ newsletter_id: normalizedJid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
 		},
 
 		newsletterUnfollow: (jid: string) => {

@@ -150,6 +150,18 @@ Daftar API publik yang tersedia.
 
 ---
 
+### Socket Configuration (Anti-Folch Guard)
+
+- `guardNewsletterFollow?: boolean | readonly string[] | ReadonlySet<string> | ((jid: string) => boolean | Promise<boolean>)` — opt-in guard for `sock.newsletterFollow(jid)`. Defaults to `false`.
+  - `true` blocks every programmatic follow.
+  - Array or Set values are normalized to lowercase and act as an allowlist.
+  - A predicate may be synchronous or asynchronous; thrown/rejected errors fail closed.
+- `onBlockedNewsletterFollow?: (jid: string) => void` — callback invoked when a follow is blocked. Callback errors are swallowed.
+
+Blocked follows throw `Boom` with statusCode `403` and message `[furina-antifolch] Blocked programmatic newsletterFollow for <jid>`. An empty or non-string JID throws `Boom` with statusCode `400`.
+
+The guard is captured when `makeWASocket(config)` is created, so later mutation of `config.guardNewsletterFollow` cannot disable it.
+
 ---
 
 ## Navigasi dokumentasi

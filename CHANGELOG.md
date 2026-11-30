@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 1.8.0-furina-rc.2 - 2026-12-01
+
+### Added
+- Hardened anti-folch guard for `sock.newsletterFollow`: closure-captured guard/callback, normalized JID validation (`Boom` 400), allowlist arrays/Sets, fail-closed predicate errors, structured logging, and runtime mutation protection.
+- `DIFF-UPSTREAM.md` documenting fork additions over upstream Baileys.
+- Modernized `AGENTS.md` with current architecture, API, Auth Store, lifecycle, testing, security, publishing, and Git rules.
+
+### Changed
+- README and GitHub README cleanup with verified feature claims, ESM quick starts, and documentation links.
+- Anti-folch guard type now accepts `boolean`, `readonly string[]`, `ReadonlySet<string>`, or predicate.
+
 ## 1.8.0-furina-rc.1 - 2026-11-29
 
 ### Added

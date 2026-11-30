@@ -158,4 +158,15 @@ export type SocketConfig = {
 	 * - object → custom config
 	 */
 	stability?: boolean | StabilityConfig
+
+	/**
+	 * FURINA: opt-in anti-folch guard for programmatic newsletterFollow.
+	 * - false/undefined (default): allow
+	 * - true: block all programmatic follows
+	 * - function: allow when it returns true/awaited true
+	 */
+	guardNewsletterFollow?: boolean | readonly string[] | ReadonlySet<string> | ((jid: string) => boolean | Promise<boolean>)
+
+	/** Called when a newsletter follow is blocked by guardNewsletterFollow. Errors are swallowed. */
+	onBlockedNewsletterFollow?: (jid: string) => void
 }
