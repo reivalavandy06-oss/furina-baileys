@@ -1,8 +1,10 @@
-# FURINA-BAILEYS
+<p align="center"><img src="Media/furina-thumb.jpg" alt="Furina Baileys" width="400" /></p>
 
-Baileys versi Furina untuk bot WhatsApp berbasis multi-device: lebih stabil, lebih aman untuk sesi, dan mudah dikustomisasi.
+# 💍 FURINA-BAILEYS
 
-Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) berbasis upstream `v7.0.0-rc14` (commit `7e7b075`). Lihat [DIFF-UPSTREAM.md](DIFF-UPSTREAM.md) untuk ringkasan perbedaan dari upstream.
+Baileys versi Furina untuk membuat bot WhatsApp dengan lebih banyak fitur, lebih stabil, dan mudah dikustomisasi.
+
+Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) berbasis upstream **`v7.0.0-rc14`** (commit `7e7b075`) dengan lapisan produksi: multi-backend Auth Store, broadcast CRM anti-ban, tracking delivery, AI Rich Message, dan dukungan WhatsApp Business companion. Lihat [DIFF-UPSTREAM.md](DIFF-UPSTREAM.md) untuk ringkasan perbedaan dari upstream.
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@vanzzz/furina-baileys"><img alt="npm latest" src="https://img.shields.io/npm/v/@vanzzz/furina-baileys/latest.svg"></a>
@@ -16,46 +18,81 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
 <p align="center"><code>v1.8.0-furina-rc.2</code> · Upstream Base: <code>WhiskeySockets/Baileys v7.0.0-rc14</code> · <code>Node.js >= 22.0.0</code></p>
 
 > [!CAUTION]
-> Baileys v7 (`7.0.0-rc14`) memperkenalkan perubahan besar pada koneksi, `WAProto`, LID, dan Auth State. Baca [docs/upgrade-notes.md](docs/upgrade-notes.md) dan [migration guide upstream](https://whiskey.so/migrate-latest) sebelum naik versi.
+> **Breaking changes:** Baileys v7 (`7.0.0-rc14`) memperkenalkan perubahan besar pada koneksi,
+> `WAProto`, LID, dan Auth State. Baca [panduan migrasi lengkap](docs/upgrade-notes.md)
+> dan [migration guide upstream](https://whiskey.so/migrate-latest) sebelum naik versi.
 
-## Release Tracks
+### Informasi Versi & Basis Fork
 
-- `1.8.0-furina-rc.2` — release candidate, dipublikasikan dengan tag `next`
-- `1.7.0-furina` — rilis stabil terakhir, tersedia di `latest`
+- **Versi Paket Fork:** `@vanzzz/furina-baileys@1.8.0-furina-rc.2` (output dual CommonJS & ESM, TypeScript 5.9).
+- **Titik & Asal Fork Upstream:** Di-fork dari repositori resmi [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) pada tag rilis **[v7.0.0-rc14](https://github.com/WhiskeySockets/Baileys/releases/tag/v7.0.0-rc14)** (commit sinkronisasi `7e7b075`), yaitu rilis kandidat ke-14 dari generasi Baileys v7 yang menjadi titik potong terakhir sebelum pengembangan mandiri fork ini.
+- **Karakteristik Basis `v7.0.0-rc14`:** Merombak protokol WhatsApp Web ke arsitektur Baileys v7 dengan dukungan identitas ganda LID (`@lid`) dan PN (`@s.whatsapp.net`) lewat `remoteJidAlt`, pembaruan skema protobuf `WAProto`, mekanisme *Trusted Contact token* (`tctoken`), serta penyesuaian siklus sinkronisasi *App State* dan *Auth State*.
+- **Syarat Runtime Fork:** `Node.js >= 22.0.0` (Node.js 20 sudah End-of-Life; menggunakan dependensi murni JavaScript tanpa kompilasi native wajib sehingga ringan dijalankan di VPS maupun Termux Android).
+- **Lapisan Tambahan di Atas `v7.0.0-rc14`:** Multi-backend `AuthStore` (SQLite, MongoDB, Redis) + `closeAuthState`, CRM Broadcast & `RateLimiter` anti-ban, `MessageBuilder` (17 tipe tombol) & `RichMessageBuilder` (A2UI), integrasi donasi Trakteer/Saweria, preset eksperimental `Browsers.businessAndroid('Chrome')` (`SMB_ANDROID`), serta *hardening* keamanan (`basic-ftp` 6.2.4 dan `execFile` pada thumbnail video). Termasuk opt-in anti-folch guard untuk `newsletterFollow` (`guardNewsletterFollow`, `onBlockedNewsletterFollow`). Lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat lengkap dan [DIFF-UPSTREAM.md](DIFF-UPSTREAM.md) untuk detail fork.
 
-## Install
+---
+
+## ✨ Fitur Utama
+
+**Inti bot**
+
+- **Bot WhatsApp berbasis Baileys** — socket Noise/protobuf langsung, tanpa browser dan tanpa Selenium
+- **Multi-device support** — device suffix, agent suffix, dan LID/PN duality ditangani lewat helper JID
+- **Message detection 97 tipe** — termasuk view-once, reaction, dan interactive response
+- **Button & carousel** — 17 tipe button native, plus `MessageBuilder` fluent untuk compose pesan kompleks
+- **AI Rich Message** — `RichMessageBuilder`/`ORich` untuk teks kaya, code, tabel, embedded screens (A2UI), album, tombol native, dan DSL markdown (`parseRichMarkdown`)
+- **Donation Integrations (Trakteer & Saweria)** — listener WebSocket donasi opsional dengan dukungan multi-target JID (PC, Grup, Channel)
+- **Multi-backend auth store** — `useSQLiteAuthState`/`useMongoDBAuthState`/`useRedisAuthState`/`usePostgreSQLAuthState` (driver di-install manual; NekoDB optional peer — Experimental/Unverified Optional Adapter) di atas kontrak `AuthStore`; hardening: atomic writes, rotating `creds.json.bak`, `onCorruptKey`, `onRecovery`, `lockSession`, `createSafeSaveCreds`
+- **Username management** — `checkUsername`, `setUsername`, `getMyUsername`, `findUserByUsername`
+- **Message search index** — `MessageSearchIndex` untuk pencarian full-text & regex atas riwayat pesan
+- **Scheduler & auto-reply** — `MessageScheduler` untuk pesan terjadwal, `AutoReplyEngine` untuk balasan berbasis aturan
+- **Anti-spam filter** — `AntiSpamFilter.checkMessage`/`scanLink`, heuristik offline tanpa mengirim data ke pihak ketiga
+
+**Anti-ban**
+
+- **Rate limiter per menit dan per jam** — `RateLimiter`, rolling window, akurasi lintas panggilan paralel
+- **Quarantine 403 persisten** — grup/kontak yang menolak 403 dicatat ke disk, bukan hanya di memori
+- **Delivery tracking** — status `messages.update` dengan buffer untuk update yang datang sebelum record terdaftar
+- **Health guard** — risk score, auto-pause saat risiko tinggi, dan latch per jendela konten
+- **Timing manusia** — `jitter`, `waitForSendWindow`, `humanSend`, plus profil `ori` dan `business`
+
+**Produksi**
+
+- **Stabilizer koneksi** — `StabilityManager` dengan statistik, backoff, dan mode stealth
+- **Broadcast CRM** — segmentasi customer (termasuk whitelist `jids`), template spintax, dan kanal newsletter
+- **Retry & backoff** — percobaan ulang dengan klasifikasi error 403/408/440/411
+- **Identity resolver** — mapping LID ↔ PN dua arah, pencarian @username via USync (mendukung akun ORI & WhatsApp Business/SMB), dan util link wa.me
+
+> Setiap listener punya jalur pelepasan (`dispose()`) dan setiap buffer punya batas, jadi uptime panjang tidak menyebabkan buildup.
+
+---
+
+## 📦 Instalasi
 
 ```bash
 npm install @vanzzz/furina-baileys
 ```
 
+atau
+
 ```bash
 yarn add @vanzzz/furina-baileys
 ```
+
+atau
 
 ```bash
 pnpm add @vanzzz/furina-baileys
 ```
 
-Kebutuhan runtime: `Node.js >= 22.0.0`. TypeScript 5+ opsional; library sudah dikompilasi.
+**Kebutuhan:** Node.js >= 22.0.0 (Node.js 20 sudah End-of-Life; library memblokir versi lebih lama saat install). TypeScript >= 5 opsional — library sudah dikompilasi.
 
-## Core Features
+---
 
-- Socket Noise/protobuf langsung ke WhatsApp, tanpa browser atau Selenium
-- Multi-device, LID/PN duality, device suffix, dan agent suffix
-- Deteksi 97 tipe pesan, termasuk view-once, reaction, dan interactive response
-- Button, carousel, `MessageBuilder`, dan AI Rich Message (`RichMessageBuilder`/`ORich`)
-- Anti-ban: rate limiter, health guard, delivery tracking, quarantine 403, timing manusia
-- Stabilitas koneksi: reconnect, backoff eksponensial, stealth mode
-- Broadcast CRM, segmentasi customer, template spintax, dan kanal newsletter
-- Identity resolver: mapping LID ↔ PN, pencarian @username, dan util link `wa.me`
-- Multi-backend Auth Store: File, SQLite, MongoDB, Redis, PostgreSQL, dan NekoDB
-- Crash-safe file auth state dengan atomic write, `creds.json.bak`, quarantine, dan session lock
-- Privacy controls sebagai method instance socket, misalnya `sock.updateLastSeenPrivacy`, `sock.updateOnlinePrivacy`, `sock.updateReadReceiptsPrivacy`, dan `sock.fetchPrivacySettings`
+## 🌍 Quick Start (Multi-Platform & Akun)
 
-Lihat [docs/index.md](docs/index.md) untuk dokumentasi lengkap.
-
-## Quick Start (ESM)
+Semua contoh memakai ESM, sesi terpisah per mode, dan nomor contoh yang harus diganti.
+Simpan setiap sesi di folder berbeda; jangan menyalin folder sesi antar mode.
 
 ```javascript
 import { Browsers, makeWASocket, useMultiFileAuthState } from '@vanzzz/furina-baileys'
@@ -73,38 +110,77 @@ async function start(session, browser, options = {}) {
 
   return sock
 }
-
-const sock = await start('session', Browsers.ubuntu('Chrome'))
 ```
 
-## Crash-Safe Auth Store
+### Linux / Ubuntu (disarankan untuk server & VPS)
+
+Preset ini kompatibel untuk WhatsApp Messenger reguler maupun WhatsApp Business.
 
 ```javascript
+const sock = await start('session-ubuntu', Browsers.ubuntu('Chrome'))
+```
+
+### Windows & macOS Desktop
+
+Aktifkan `syncFullHistory: true` bila bot membutuhkan riwayat chat awal.
+
+```javascript
+const sockWindows = await start('session-windows', Browsers.windows('Desktop'), {
+  syncFullHistory: true
+})
+const sockMac = await start('session-macos', Browsers.macOS('Desktop'), {
+  syncFullHistory: true
+})
+```
+
+### Mode Pendamping Android (eksperimental)
+
+```javascript
+// WhatsApp Messenger reguler
+const sockAndroid = await start('session-android', Browsers.android('Chrome'))
+
+// WhatsApp Business (SMB_ANDROID)
+const sockBusiness = await start('session-business', Browsers.businessAndroid('Chrome'))
+```
+
+> [!WARNING]
+> Mode `android` dan `businessAndroid` bersifat eksperimental. Pairing harus dimulai
+> dari folder sesi kosong; folder sesi WhatsApp Web lama tidak dapat dipakai ulang.
+> Gunakan nomor cadangan terlebih dahulu dan siapkan jalur pairing ulang bila sesi
+> ditolak atau terputus.
+
+---
+
+## 🧩 ESM Quick Start: Crash-Safe Auth Store (1.8.0-furina-rc.2)
+
+```js
 import { makeWASocket, useMultiFileAuthState, createSafeSaveCreds } from '@vanzzz/furina-baileys'
 
 const { state, saveCreds } = await useMultiFileAuthState('./auth_info', {
   onCorruptKey: 'quarantine',
   lockSession: true,
-  onRecovery: (event) => console.warn('auth recovery:', event.type, event.quarantinedTo)
+  onRecovery: (e) => console.warn('auth recovery:', e.type, e.quarantinedTo)
 })
 
 const safeSaveCreds = createSafeSaveCreds(saveCreds, {
-  onError: (error) => console.error('saveCreds failed:', error)
+  onError: (err) => console.error('saveCreds failed:', err)
 })
 
 const sock = makeWASocket({ auth: state })
 sock.ev.on('creds.update', safeSaveCreds)
 ```
 
-Atomic writes menggunakan `.tmp`, `fsync`, `rename`, dan directory sync. `creds.json.bak` divalidasi sebelum dipakai, file corrupt dipindahkan ke `.corrupt-*`, dan `clear()` hanya menghapus file autentikasi. Lihat [docs/auth-stores.md](docs/auth-stores.md).
+Atomic writes (`.tmp` + `fsync` + `rename`), validated rotating `creds.json.bak`,
+quarantine retention (max 20 `.corrupt-*`), and stale-PID session lock protect sessions
+on Termux/VPS. Lihat [docs/auth-stores.md](docs/auth-stores.md).
 
-## Pure-JS PostgreSQL Auth Store
+## 🧩 ESM Quick Start: Pure-JS PostgreSQL Auth Store
 
 ```bash
 npm install pg
 ```
 
-```javascript
+```js
 import { makeWASocket, usePostgreSQLAuthState } from '@vanzzz/furina-baileys'
 
 const { state, saveCreds, close } = await usePostgreSQLAuthState(
@@ -115,16 +191,24 @@ const { state, saveCreds, close } = await usePostgreSQLAuthState(
 const sock = makeWASocket({ auth: state })
 sock.ev.on('creds.update', saveCreds)
 
+// saat bot mati:
 await close()
 ```
 
-Driver `pg` bersifat opsional dan pure JavaScript, sehingga tidak memerlukan kompilasi native. Adapter mendukung identifier quoting, `compareAndSet`, retry transien, dan advisory lock.
+`pg` adalah pure JavaScript (tanpa `node-gyp`). Lihat [docs/auth-stores.md](docs/auth-stores.md)
+untuk SQLite (`WAL` + `synchronous=FULL`), MongoDB, Redis, NekoDB, `migrateAuthState`,
+dan `exportAuthState` / `importAuthState`.
 
-## Anti-Folch Protection
+## 🛡️ Keamanan & Anti-Folch Guard (1.8.0-furina-rc.2)
 
-Library ini tidak memicu `newsletterFollow` otomatis atau tersembunyi. Untuk memblokir follow programatik dari plugin atau kode pihak ketiga, gunakan guard opt-in:
+Library ini tidak memanggil `newsletterFollow` secara otomatis atau tersembunyi. Guard ini hanya memblokir panggilan programatik ke `sock.newsletterFollow(jid)`; `newsletterUnfollow` tetap diizinkan. Default `false`, jadi perilaku lama tidak berubah.
+
+### Full block mode
 
 ```javascript
+import { makeWASocket, useMultiFileAuthState } from '@vanzzz/furina-baileys'
+
+const { state, saveCreds } = await useMultiFileAuthState('session')
 const sock = makeWASocket({
   auth: state,
   guardNewsletterFollow: true,
@@ -132,71 +216,204 @@ const sock = makeWASocket({
 })
 ```
 
-Guard juga dapat berupa fungsi allowlist:
+### Allowlist mode
 
 ```javascript
-const allowed = new Set(['123456789@newsletter'])
-
+const { state, saveCreds } = await useMultiFileAuthState('session')
 const sock = makeWASocket({
   auth: state,
-  guardNewsletterFollow: async (jid) => allowed.has(jid)
+  guardNewsletterFollow: ['120363xxxxxxxxxx@newsletter'],
+  onBlockedNewsletterFollow: (jid) => console.warn('blocked newsletter follow:', jid)
 })
 ```
 
-## CommonJS (require)
+Guard menolak panggilan yang tidak diizinkan dengan `Boom` statusCode 403 dan memanggil `onBlockedNewsletterFollow` secara aman. Allowlist dinormalisasi ke huruf kecil dan spasi diabaikan.
+
+---
+
+## 📦 Contoh Penggunaan CommonJS (require)
+
+### CommonJS (require)
 
 ```javascript
 const { makeWASocket, useMultiFileAuthState } = require('@vanzzz/furina-baileys')
+
+async function start() {
+  // state auth disimpan di folder ./session
+  const { state, saveCreds } = await useMultiFileAuthState('session')
+  const sock = makeWASocket({ auth: state })
+
+  // simpan credential setiap kali berubah
+  sock.ev.on('creds.update', saveCreds)
+
+  sock.ev.on('connection.update', (update) => {
+    const { connection, lastDisconnect } = update
+    if (connection === 'close') {
+      console.log('terputus:', lastDisconnect?.error)
+    } else if (connection === 'open') {
+      console.log('terhubung sebagai', sock.user?.name)
+    }
+  })
+
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    for (const m of messages) {
+      if (m.message?.conversation) {
+        console.log(`${m.key.remoteJid}: ${m.message.conversation}`)
+      }
+    }
+  })
+
+  // kirim pesan
+  await sock.sendMessage('628xxxxxxxxxx@s.whatsapp.net', { text: 'Halo dari Furina!' })
+}
+
+void start()
+```
+
+### ESM (import)
+
+```javascript
+import { makeWASocket, useMultiFileAuthState } from '@vanzzz/furina-baileys'
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('session')
   const sock = makeWASocket({ auth: state })
 
   sock.ev.on('creds.update', saveCreds)
-  sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
-    if (connection === 'close') console.log('terputus:', lastDisconnect?.error)
-    if (connection === 'open') console.log('terhubung:', sock.user?.name)
+
+  sock.ev.on('connection.update', (update) => {
+    const { connection, lastDisconnect } = update
+    if (connection === 'close') {
+      console.log('terputus:', lastDisconnect?.error)
+    } else if (connection === 'open') {
+      console.log('terhubung sebagai', sock.user?.name)
+    }
+  })
+
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    for (const m of messages) {
+      if (m.message?.conversation) {
+        console.log(`${m.key.remoteJid}: ${m.message.conversation}`)
+      }
+    }
   })
 
   await sock.sendMessage('628xxxxxxxxxx@s.whatsapp.net', { text: 'Halo dari Furina!' })
 }
 
-start()
+void start()
 ```
 
-## Documentation
+---
+
+Auth Store mendukung recovery best-effort untuk migrasi dan restore: snapshot
+touched destination records, verifikasi readback, dan pemulihan nilai lama bila
+gagal. Ini bukan transaksi atomic; hentikan writer dan jangan aktifkan destination
+yang reject. SQLite mendukung nama literal ber-quote dan `schema.table` secara
+konsisten. Lihat [kontrak recovery dan ownership](docs/auth-stores.md).
+
+Wrapper DB milik library tetap berbentuk `{ state, saveCreds }`. Untuk resource
+yang dimiliki library, gunakan `await closeAuthState(auth)`; helper ini idempotent
+dan menunggu operasi yang sudah admitted. Read failure diteruskan sebagai error,
+bukan dianggap session hilang. Recovery memeriksa konflik dan SQLite mendukung
+conditional rollback; backend tanpa capability atomic tetap wajib offline/exclusive.
+Lihat [upgrade notes](docs/upgrade-notes.md) untuk perbedaan branch pengembangan
+dan package npm terakhir.
+
+## 🔄 Migrasi dari `furina-baileys`
+
+Paket ini menggantikan paket unscoped `furina-baileys`.
+
+**1. Install paket baru:**
+
+```bash
+npm install @vanzzz/furina-baileys
+```
+
+**2. Ganti nama import:**
+
+```diff
+- const { makeWASocket } = require('furina-baileys')
++ const { makeWASocket } = require('@vanzzz/furina-baileys')
+```
+
+```diff
+- import { makeWASocket } from 'furina-baileys'
++ import { makeWASocket } from '@vanzzz/furina-baileys'
+```
+
+**3. Tidak ada perubahan API besar.** Semua fungsi, opsi, dan event tetap sama. Yang berubah hanya nama paket.
+
+Kalau package `furina-baileys` lama masih terpasang di project yang sama, tidak masalah — keduanya bisa hidup berdampingan.
+
+---
+
+## 📚 Dokumentasi
+
+Ringkasan di atas adalah pintu masuk. Dokumentasi lengkap dipisah per topik supaya mudah dicari dan tetap ringkas di halaman npm.
 
 | Topik | Isi |
 |---|---|
 | [Getting Started](docs/getting-started.md) | Koneksi dasar, pairing device, quick start |
-| [Antiban](docs/antiban.md) | Anti-ban, rate limiter, health monitor |
-| [Stability](docs/stability.md) | Reconnect, backoff, stealth mode |
-| [Broadcast CRM](docs/broadcast-crm.md) | Segmentasi, template, kanal newsletter |
-| [Message Builder](docs/message-builder.md) | Button, carousel, MessageBuilder |
-| [AI Rich Message](docs/ai-rich-message.md) | Teks kaya, code, tabel, embedded screens |
-| [Auth Stores](docs/auth-stores.md) | File, SQLite, MongoDB, Redis, PostgreSQL, NekoDB |
-| [Resolver](docs/resolver.md) | LID ↔ PN, USync, link utils |
-| [Message Detection](docs/message-detection.md) | 97 tipe pesan |
-| [Troubleshooting](docs/troubleshooting.md) | Masalah umum dan solusi |
-| [API Reference](docs/api-reference.md) | Daftar API publik |
-| [Upgrade Notes](docs/upgrade-notes.md) | Batas kompatibilitas dan perubahan branch |
+| [Antiban](docs/antiban.md) | Cara aktifkan & konfigurasi anti-ban, `waitForSendWindow`, `getProfile`, `RateLimiter` |
+| [Stability](docs/stability.md) | Reconnect, backoff eksponensial, stealth mode, `StabilityManager` |
+| [Broadcast CRM](docs/broadcast-crm.md) | Segmentasi customer, template spintax, kanal newsletter, alur end-to-end |
+| [Message Builder](docs/message-builder.md) | 17 tipe button, carousel, `MessageBuilder`, button tracker |
+| [AI Rich Message](docs/ai-rich-message.md) | Teks kaya, code/tabel, embedded screens, album, tombol, DSL markdown |
+| [VoIP (Fondasi)](docs/voip.md) | Deteksi panggilan masuk & penolakan call (eksperimental) |
+| [Commerce](docs/commerce.md) | Payment request, katalog produk, fetch catalog bisnis |
+| [Multi-Backend Auth Store](docs/auth-stores.md) | File/SQLite/MongoDB/Redis/PostgreSQL/NekoDB (NekoDB: Experimental/Unverified Optional Adapter) lewat kontrak `AuthStore` |
+| [Upgrade Notes](docs/upgrade-notes.md) | Perubahan branch pengembangan dan batas kompatibilitas |
 | [DIFF-UPSTREAM.md](DIFF-UPSTREAM.md) | Perbedaan dari upstream Baileys |
+| [Utilities](docs/utilities.md) | Username Manager, Search Index, Scheduler, Auto-Reply, Anti-Spam, HD Media |
+| [Event Invites](docs/events.md) | Undangan acara (event) untuk chat/grup |
+| [Integrasi Trakteer](docs/integrations/trakteer.md) | Listener WebSocket donasi Trakteer (opsional) |
+| [Integrasi Saweria](docs/integrations/saweria.md) | Listener WebSocket donasi Saweria (opsional) |
+| [Resolver](docs/resolver.md) | Mapping LID ↔ PN dua arah, query USync, util link `wa.me` |
+| [Message Detection](docs/message-detection.md) | Mengenali 97 tipe pesan WhatsApp |
+| [Troubleshooting](docs/troubleshooting.md) | Masalah umum, reconnect, session, rate limit, delivery, quarantine |
+| [API Reference](docs/api-reference.md) | Daftar API publik yang tersedia |
 
-Mulai dari [docs/index.md](docs/index.md).
+👉 **[Mulai dari beranda docs/](docs/index.md)**
 
-## Community & Support
+---
 
-Mengikuti channel atau memberi dukungan bersifat sepenuhnya opsional.
+## ☕ Dukung Proyek Ini
 
-- Official WhatsApp Channel: https://whatsapp.com/channel/0029VbDSKZTJ93wMmFEmGH0s
-- Saweria: https://saweria.co/Avandy
-- Trakteer: https://trakteer.id/Avandy_X_Furina
+Jika library ini bermanfaat untuk bot WhatsApp kamu, kamu bisa memberikan dukungan melalui:
+- [Saweria](https://saweria.co/Avandy)
+- [Trakteer](https://trakteer.id/Avandy_X_Furina)
 
-Channel ini murni informasi. Library tidak membuat prompt CLI, tidak mencetak apa pun ke console saat bot menyala, dan tidak melakukan API call apa pun terkait channel.
+Dukungan kamu sangat berarti untuk keberlangsungan proyek ini!
 
-## License
+---
 
-Apache License 2.0 dengan kewajiban atribusi.
+## 📢 Official WhatsApp Channel
+
+Pengumuman rilis, catatan update, dan informasi penting soal Furina-Baileys
+diumumkan lewat channel WhatsApp resmi:
+
+**https://whatsapp.com/channel/0029VbDSKZTJ93wMmFEmGH0s**
+
+Channel ini murni **informasi** — bukan tempat diskusi atau tanya jawab.
+
+Mengikutinya sepenuhnya **manual**: silakan buka link di atas dari HP atau
+WhatsApp Web, lalu tekan **Follow**. Library ini tidak membuat prompt CLI,
+tidak mencetak apa pun ke console saat bot menyala, dan tidak melakukan API
+call apa pun terkait channel ini — mengikuti channel atau tidak tidak
+berpengaruh sama sekali terhadap cara kerja library.
+
+---
+
+## 📄 Lisensi
+
+**Apache License 2.0** dengan kewajiban atribusi.
+
+**Hak cipta:**
+- WhiskeySockets/Baileys (2025) — proyek asli
+- Avandy (2026) — modifikasi dan fitur tambahan
+
+Anda wajib mencantumkan kredit saat memakai, memodifikasi, atau mendistribusikan library ini:
 
 ```markdown
 Built with [Furina-Baileys](https://github.com/reivalavandy06-oss/furina-baileys)
@@ -204,4 +421,16 @@ Based on [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys)
 Modifications by Avandy
 ```
 
-> Fork wajib mempertahankan atribusi. Penyalahgunaan (spam, scam, blast tanpa izin) adalah tanggung jawab pengguna, bukan developer.
+> Fork wajib mempertahankan atribusi. Menghapus kredit tanpa izin dapat berakibat DMCA takedown notice.
+>
+> Library ini untuk automation yang legitimate. Penyalahgunaan (spam, scam, blast tanpa izin) adalah tanggung jawab pengguna, bukan developer.
+
+---
+
+<div align="center">
+
+**Made with 💙 by the Furina-Baileys team**
+
+[Report Bug](https://github.com/reivalavandy06-oss/furina-baileys/issues) · [Request Feature](https://github.com/reivalavandy06-oss/furina-baileys/issues)
+
+</div>

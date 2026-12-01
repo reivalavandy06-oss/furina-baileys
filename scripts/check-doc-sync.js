@@ -9,7 +9,6 @@ const version = pkg.version
 const files = {
 	'CHANGELOG.md': path.join(root, 'CHANGELOG.md'),
 	'README.md': path.join(root, 'README.md'),
-	'.github/README.md': path.join(root, '.github', 'README.md')
 }
 
 let ok = true
@@ -35,7 +34,7 @@ for (const [name, filePath] of Object.entries(files)) {
 // 2. Older version badge/header check for README files.
 // The current version badge line looks like: <p align="center"><code>vX.Y.Z...</code> ...
 const versionEscaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-for (const name of ['README.md', '.github/README.md']) {
+for (const name of ['README.md']) {
 	const filePath = files[name]
 	let content = ''
 	try {
