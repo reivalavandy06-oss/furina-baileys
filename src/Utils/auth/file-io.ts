@@ -374,7 +374,7 @@ export const pruneQuarantineFiles = async (folder: string, max = MAX_QUARANTINE_
 
 // ── cross-process session lock (opt-in) ──────────────────────────────────
 
-import { writeFile as _writeFile } from 'fs/promises'
+const sessionLockTokens = new Map<string, string>()
 
 const lockFileName = (folder: string) => join(folder, '.session.lock')
 
@@ -389,28 +389,58 @@ const isPidAlive = (pid: number): boolean => {
 
 export const acquireSessionLock = async (folder: string): Promise<void> => {
 	const file = lockFileName(folder)
-	let existing: string | null = null
-	try {
-		existing = await readFile(file, 'utf-8')
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
-	}
-	if (existing) {
-		const match = existing.match(/^pid=(\d+)/)
-		const pid = match ? Number(match[1]) : NaN
-		if (!Number.isNaN(pid) && isPidAlive(pid) && pid !== process.pid) {
+	const key = resolve(folder)
+
+	for (let attempt = 0; attempt < 10; attempt++) {
+		const token = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`
+		const payload = `pid=${process.pid}\ntoken=${token}\ntimestamp=${Date.now()}\n`
+
+		try {
+			const handle = await open(file, 'wx')
+			try {
+				await handle.writeFile(payload, 'utf-8')
+				await handle.sync().catch(() => undefined)
+			} finally {
+				await handle.close()
+			}
+			await syncDirectory(dirname(file)).catch(() => undefined)
+			sessionLockTokens.set(key, token)
+			return
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST') throw error
+		}
+
+		let existing = ''
+		try {
+			existing = await readFile(file, 'utf-8')
+		} catch (readError) {
+			if ((readError as NodeJS.ErrnoException)?.code === 'ENOENT') continue
+			throw readError
+		}
+
+		const pidMatch = existing.match(/^pid=(\d+)/m)
+		const pid = pidMatch ? Number(pidMatch[1]) : NaN
+		if (!Number.isNaN(pid) && pid !== process.pid && isPidAlive(pid)) {
 			throw new Error(`Session folder is locked by another process (pid ${pid})`)
 		}
-		// stale lock from dead process: reclaim
+
+		// stale (dead pid) or same-process re-acquire: remove then retry exclusive create
+		await unlink(file).catch(() => undefined)
 	}
-	await _writeFile(file, `pid=${process.pid}\ntimestamp=${Date.now()}\n`, { encoding: 'utf-8' })
+
+	throw new Error('Unable to acquire session lock')
 }
 
 export const releaseSessionLock = async (folder: string): Promise<void> => {
 	const file = lockFileName(folder)
+	const key = resolve(folder)
+	const token = sessionLockTokens.get(key)
+	sessionLockTokens.delete(key)
+
 	try {
 		const content = await readFile(file, 'utf-8')
-		if (content.includes(`pid=${process.pid}`)) await unlink(file).catch(() => undefined)
+		const shouldRemove = token ? content.includes(`token=${token}`) : content.includes(`pid=${process.pid}`)
+		if (shouldRemove) await unlink(file).catch(() => undefined)
 	} catch {
 		// ignore
 	}

@@ -5,6 +5,7 @@
 // normal install never pulls it in. The user may pass an already-connected
 // `pg.Pool`/`pg.Client` (borrowed) or a connection config (owned).
 
+import { Boom } from '@hapi/boom'
 import type { AuthStore, AuthenticationState } from '../../Types'
 import type { AuthRecoveryOptions } from './file-io'
 import { makeCacheableSignalKeyStore } from '../auth-utils'
@@ -41,6 +42,7 @@ export interface PostgreSQLAuthOptions extends AuthRecoveryOptions {
 	autoCreate?: boolean
 	ownership?: 'owned' | 'borrowed'
 	lockSession?: boolean
+	advisoryLockKey?: number | bigint | string
 	maxRetries?: number
 	retryDelayMs?: number
 }
@@ -70,6 +72,42 @@ const withRetry = async <T>(fn: () => Promise<T>, maxRetries: number, delayMs: n
 		}
 	}
 	throw lastError
+}
+
+
+const FNV_OFFSET_BASIS = 0xcbf29ce484222325n
+const FNV_PRIME = 0x100000001b3n
+
+export const derivePostgresAdvisoryLockKey = (input: string): bigint => {
+	let hash = FNV_OFFSET_BASIS
+	for (let i = 0; i < input.length; i++) {
+		hash ^= BigInt(input.charCodeAt(i))
+		hash = (hash * FNV_PRIME) & 0xffffffffffffffffn
+	}
+	return BigInt.asIntN(64, hash)
+}
+
+export const resolveAdvisoryLockKey = (
+	options: PostgreSQLAuthOptions,
+	table: string,
+	schema?: string
+): bigint => {
+	const raw = options.advisoryLockKey
+	if (raw === undefined) {
+		const input = schema ? `${schema}.${table}` : table
+		return derivePostgresAdvisoryLockKey(input)
+	}
+	if (typeof raw === 'string') return derivePostgresAdvisoryLockKey(raw)
+	if (typeof raw === 'number') {
+		if (!Number.isSafeInteger(raw)) {
+			throw new Boom('Invalid PostgreSQL advisory lock key', { statusCode: 400 })
+		}
+		return BigInt(raw)
+	}
+	if (raw < -(2n ** 63n) || raw > (2n ** 63n) - 1n) {
+		throw new Boom('Invalid PostgreSQL advisory lock key', { statusCode: 400 })
+	}
+	return raw
 }
 
 export const createPostgreSQLAuthStore = (
@@ -161,14 +199,27 @@ export const usePostgreSQLAuthState = async (
 		owned = true
 	}
 
+	let advisoryLocked = false
+	let advisoryLockKey: bigint
+	try {
+		advisoryLockKey = resolveAdvisoryLockKey(
+			options,
+			options.table ?? 'furina_auth',
+			options.schema
+		)
+	} catch (error) {
+		if (owned && typeof client.end === 'function') await client.end().catch(() => undefined)
+		throw error
+	}
 	const close = closeOnce(async () => {
-		if (advisoryLocked) await client.query('SELECT pg_advisory_unlock($1)', [42]).catch(() => undefined)
+		if (advisoryLocked) {
+			await client.query('SELECT pg_advisory_unlock($1)', [advisoryLockKey.toString()]).catch(() => undefined)
+		}
 		if (owned) await client.end?.()
 	})
 
-	let advisoryLocked = false
 	if (options.lockSession) {
-		const res = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [42])
+		const res = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [advisoryLockKey.toString()])
 		advisoryLocked = Boolean(res.rows?.[0]?.locked)
 		if (!advisoryLocked) throw new Error('PostgreSQL session lock is held by another process')
 	}
@@ -192,8 +243,7 @@ export const usePostgreSQLAuthState = async (
 	const store = createPostgreSQLAuthStore(client, { ...options, ownership: owned ? 'owned' : 'borrowed' })
 	const managed = manageAuthenticationState(await makeAuthStateFromStore(store, options), close)
 	const legacy = exposeLegacyAuthenticationState(managed)
-	const state = legacy.state
-	state.keys = makeCacheableSignalKeyStore(state.keys)
+	legacy.state.keys = makeCacheableSignalKeyStore(legacy.state.keys)
 
-	return { state, saveCreds: legacy.saveCreds }
+	return legacy
 }

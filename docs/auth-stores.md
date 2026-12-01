@@ -229,19 +229,27 @@ const { usePostgreSQLAuthState, createPostgreSQLAuthStore } = require('@vanzzz/f
 // install driver (pure JavaScript, tanpa node-gyp):
 //   npm install pg
 
-const { state, saveCreds, close } = await usePostgreSQLAuthState(
+const auth = await usePostgreSQLAuthState(
   { connectionString: process.env.DATABASE_URL },
   { lockSession: true }
 )
+const { state, saveCreds } = auth
 
 // atau dengan pool yang sudah ada:
 const store = createPostgreSQLAuthStore(pool, { table: 'furina_auth' })
 ```
 
-`pg` adalah optional peer dependency (pure JS, ringan di Termux/ARM). `closeAuthState(auth)`
-menutup koneksi secara bersih bila store dimiliki library. Mendukung `lockSession`
-(`pg_try_advisory_lock` / `pg_advisory_unlock`), `compareAndSet` atomik, dan retry
-transien dengan backoff eksponensial untuk provider remote (Neon/Supabase).
+`pg` adalah optional peer dependency (pure JS, ringan di Termux/ARM). Gunakan
+`await closeAuthState(auth)` untuk melepas lock dan menutup resource yang dimiliki
+library. Mendukung `lockSession` (`pg_try_advisory_lock` / `pg_advisory_unlock`),
+`compareAndSet` atomik, dan retry transien dengan backoff eksponensial untuk provider
+remote (Neon/Supabase).
+
+Advisory lock key default diturunkan secara deterministik dari `schema` + `table`
+(FNV-1a 64-bit, dikonversi ke signed bigint). Override dengan
+`advisoryLockKey` (number, bigint, atau string). Lock ini best-effort dan
+process/container-scoped; bukan jaminan global lintas instance yang tidak
+berbagi kunci yang sama.
 
 ### Backup & restore
 
@@ -344,8 +352,13 @@ rollback disimpan terpisah tanpa menghentikan pemulihan key berikutnya.
   `saveCreds` dengan callback `onError` opsional, mencegah unhandled rejection saat
   gangguan jaringan/DB.
 - Cross-process session lock: `lockSession: true` pada `FileAuthOptions` /
-  `PostgreSQLAuthOptions` (file memakai `.session.lock` dengan reclaim stale-PID;
-  PostgreSQL memakai `pg_try_advisory_lock`).
+  `PostgreSQLAuthOptions` (file memakai exclusive create `wx` + token ownership +
+  fsync dengan reclaim stale-PID; PostgreSQL memakai `pg_try_advisory_lock`).
+  Lock bersifat best-effort dan process/container-scoped, bukan mutex global
+  lintas instance. Stale reclaim hanya terjadi jika pid mati atau pid milik
+  proses yang sama.
+- PostgreSQL advisory lock key: default diturunkan dari `schema` + `table`;
+  override via `advisoryLockKey`.
 - Retensi quarantine: `maxQuarantineFiles` (default 20) membatasi file `.corrupt-*`.
 - SQLite: `PRAGMA journal_mode = WAL` + `PRAGMA synchronous = FULL` untuk keamanan
   terhadap kehilangan daya.
@@ -427,6 +440,13 @@ try {
 Cleanup bukan `clear()` atau `logout()`. Socket end tidak otomatis menunggu
 saveCreds subscriber aplikasi atau menutup AuthStore; koordinasi tersebut tetap
 milik aplikasi.
+
+### `keys.set` sequential dan fail-fast
+
+`keys.set` kini menulis key satu per satu secara sequential dan menghentikan proses
+saat key pertama gagal. Error pertama diteruskan ke caller. Partial write dapat
+terjadi: key yang sudah berhasil ditulis tetap tersimpan. Caller bertanggung jawab
+melakukan retry atau pemulihan. Perilaku ini tidak atomic lintas key.
 
 ### Missing record dan error baca
 

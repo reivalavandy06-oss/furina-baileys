@@ -24,6 +24,9 @@ export const makeFakeSqlite = () => {
 	): FakeStatement => ({ all, run })
 
 	const prepare = (sql: string): FakeStatement => {
+		if (sql.startsWith('PRAGMA ') || sql.startsWith('CREATE TABLE ')) {
+			return statement(() => [], () => undefined)
+		}
 		if (sql.startsWith('UPDATE ')) {
 			return statement(
 				() => [],

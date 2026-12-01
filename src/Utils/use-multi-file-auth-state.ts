@@ -63,7 +63,13 @@ export const useMultiFileAuthState = async (
 
 	const removeKey = async (file: string) => {
 		const filePath = pathOf(file)
-		await withFileLock(filePath, () => unlink(filePath)).catch(() => undefined)
+		await withFileLock(filePath, async () => {
+			try {
+				await unlink(filePath)
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
+			}
+		})
 	}
 
 	const folderInfo = await stat(folder).catch(missingFileOnly)
@@ -103,16 +109,14 @@ export const useMultiFileAuthState = async (
 						return data
 					},
 					set: async data => {
-						const tasks: Promise<void>[] = []
 						for (const category in data) {
 							for (const id in data[category as keyof SignalDataTypeMap]) {
 								const value = data[category as keyof SignalDataTypeMap]![id]
 								const file = `${category}-${id}.json`
-								tasks.push(value ? writeKey(value, file) : removeKey(file))
+								if (value) await writeKey(value, file)
+								else await removeKey(file)
 							}
 						}
-
-						await Promise.all(tasks)
 					}
 				}
 			},

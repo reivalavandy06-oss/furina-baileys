@@ -255,3 +255,25 @@ MongoDB, dan NekoDB tetap **NOT RUN** tanpa instance test terisolasi; suite
 MongoDB dan workflow integrasi sudah tersedia untuk environment yang
 menyediakannya. Jangan menyebut backend tersebut production-verified hanya
 karena test doubles lulus.
+
+## PostgreSQL advisory lock
+
+`usePostgreSQLAuthState` mendukung `lockSession`. Advisory lock key default
+diturunkan secara deterministik dari `schema` + `table` dengan FNV-1a 64-bit yang
+dikonversi ke signed bigint. Override dengan `advisoryLockKey`
+(number, bigint, atau string). Lock ini best-effort dan process/container-scoped;
+bukan mutex global lintas instance. `closeAuthState(auth)` melepas lock dan
+menutup resource yang dimiliki library.
+
+## File session lock
+
+`lockSession: true` pada `FileAuthOptions` memakai exclusive create (`wx`) dengan
+token ownership (`pid:timestamp:random`) dan fsync. `releaseSessionLock` hanya
+menghapus file jika token cocok, sehingga PID reuse tidak menghapus lock milik
+proses lain. Stale reclaim hanya terjadi jika pid mati atau pid milik proses
+yang sama. Lock ini tetap best-effort dan process/container-scoped; bukan mutex
+global lintas instance.
+
+### `keys.set` sequential dan fail-fast
+
+`keys.set` kini sequential dan fail-fast. Partial write dapat terjadi jika gagal di tengah; caller harus melakukan retry. Perilaku ini tidak atomic lintas key.
