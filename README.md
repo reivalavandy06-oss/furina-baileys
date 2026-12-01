@@ -22,13 +22,59 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
 > `WAProto`, LID, dan Auth State. Baca [panduan migrasi lengkap](docs/upgrade-notes.md)
 > dan [migration guide upstream](https://whiskey.so/migrate-latest) sebelum naik versi.
 
+
+> **TL;DR:** `@vanzzz/furina-baileys` adalah fork produksi dari Baileys v7
+> (upstream `v7.0.0-rc14`) untuk bot WhatsApp dengan Auth Store multi-backend,
+> broadcast CRM, rich messages, anti-ban, dan stability layer. Node.js >= 22.0.0,
+> TypeScript, dual CJS/ESM. Bukan official WhatsApp API.
+
+### Compatibility Matrix
+
+| Komponen | Nilai |
+|---|---|
+| Node.js | >= 22.0.0 |
+| Upstream base | WhiskeySockets/Baileys v7.0.0-rc14 (commit 7e7b075) |
+| Module | Dual CJS + ESM |
+| TypeScript | 5.9 (declarations included) |
+| Driver opsional | pg, better-sqlite3, mongodb, redis, @nekodb/client |
+
+### When to use / When not to use
+
+- Gunakan jika Anda membutuhkan bot WhatsApp multi-device dengan storage sesi yang dapat dipindah antar backend, retry/backoff, broadcast CRM, dan builder pesan.
+- Gunakan jika Anda siap mengelola session/auth store, pairing ulang, dan batas platform WhatsApp sendiri.
+- Jangan gunakan jika Anda mengharapkan API resmi WhatsApp, SLA, atau dukungan langsung dari Meta.
+- Jangan gunakan untuk spam, blast tanpa izin, scraping, stalking, atau otomasi yang melanggar ToS.
+
+### Fitur Inti WhatsApp (diwarisi dari Baileys v7)
+
+- Groups & communities: create, participants, invite
+- Newsletters/channels: follow/unfollow, metadata
+- Status/Stories
+- Privacy settings: last seen, online, read receipts
+- Profile picture, presence, typing, read receipts
+- Labels, chat actions: pin, archive, mute
+
+### API Utama
+
+`makeWASocket`, `useMultiFileAuthState`, `usePostgreSQLAuthState`,
+`createSafeSaveCreds`, `closeAuthState`, `MessageBuilder`, `RichMessageBuilder`,
+`RateLimiter`, `StabilityManager`, `migrateAuthState`, `exportAuthState`
+
+### Limitations & Safety
+
+- Bukan official WhatsApp API; risiko ban tetap ada.
+- Tidak untuk spam, blast, scraping, stalking, atau anti-abuse evasion.
+- Node.js >= 22.0.0 wajib.
+- Guard anti-folch bersifat opt-in (default `false`).
+- Enkripsi at-rest bergantung pada OS/DB; library tidak menyediakan layer enkripsi sendiri.
+
 ### Informasi Versi & Basis Fork
 
 - **Versi Paket Fork:** `@vanzzz/furina-baileys@1.8.0-furina-rc.2` (output dual CommonJS & ESM, TypeScript 5.9).
 - **Titik & Asal Fork Upstream:** Di-fork dari repositori resmi [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) pada tag rilis **[v7.0.0-rc14](https://github.com/WhiskeySockets/Baileys/releases/tag/v7.0.0-rc14)** (commit sinkronisasi `7e7b075`), yaitu rilis kandidat ke-14 dari generasi Baileys v7 yang menjadi titik potong terakhir sebelum pengembangan mandiri fork ini.
 - **Karakteristik Basis `v7.0.0-rc14`:** Merombak protokol WhatsApp Web ke arsitektur Baileys v7 dengan dukungan identitas ganda LID (`@lid`) dan PN (`@s.whatsapp.net`) lewat `remoteJidAlt`, pembaruan skema protobuf `WAProto`, mekanisme *Trusted Contact token* (`tctoken`), serta penyesuaian siklus sinkronisasi *App State* dan *Auth State*.
 - **Syarat Runtime Fork:** `Node.js >= 22.0.0` (Node.js 20 sudah End-of-Life; menggunakan dependensi murni JavaScript tanpa kompilasi native wajib sehingga ringan dijalankan di VPS maupun Termux Android).
-- **Lapisan Tambahan di Atas `v7.0.0-rc14`:** Multi-backend `AuthStore` (SQLite, MongoDB, Redis) + `closeAuthState`, CRM Broadcast & `RateLimiter` anti-ban, `MessageBuilder` (17 tipe tombol) & `RichMessageBuilder` (A2UI), integrasi donasi Trakteer/Saweria, preset eksperimental `Browsers.businessAndroid('Chrome')` (`SMB_ANDROID`), serta *hardening* keamanan (`basic-ftp` 6.2.4 dan `execFile` pada thumbnail video). Termasuk opt-in anti-folch guard untuk `newsletterFollow` (`guardNewsletterFollow`, `onBlockedNewsletterFollow`). Lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat lengkap dan [DIFF-UPSTREAM.md](DIFF-UPSTREAM.md) untuk detail fork.
+- **Lapisan Tambahan di Atas `v7.0.0-rc14`:** Multi-backend `AuthStore` (SQLite, MongoDB, Redis) + `closeAuthState`, CRM Broadcast & `RateLimiter` anti-ban, `MessageBuilder` (17 tipe tombol) & `RichMessageBuilder` (A2UI), integrasi donasi Trakteer/Saweria, preset eksperimental `Browsers.businessAndroid('Chrome')` (`SMB_ANDROID`), serta *hardening* keamanan (`basic-ftp` 6.2.4 dan `execFile` pada thumbnail video). Termasuk opt-in anti-folch guard untuk `newsletterFollow` (`guardNewsletterFollow`, `onBlockedNewsletterFollow`). Lihat [CHANGELOG.md](CHANGELOG.md) untuk riwayat lengkap dan [DIFF-UPSTREAM.md](DIFF-UPSTREAM.md) untuk detail fork. Hardening P0: PostgreSQL advisory lock key deterministik, file session lock `wx`, dan `keys.set` sequential fail-fast.
 
 ---
 
@@ -173,6 +219,7 @@ sock.ev.on('creds.update', safeSaveCreds)
 Atomic writes (`.tmp` + `fsync` + `rename`), validated rotating `creds.json.bak`,
 quarantine retention (max 20 `.corrupt-*`), and stale-PID session lock protect sessions
 on Termux/VPS. Lihat [docs/auth-stores.md](docs/auth-stores.md).
+Hardening P0: deterministic PostgreSQL `advisoryLockKey`, file session lock with exclusive create (`'wx'`) + token ownership, and sequential fail-fast `keys.set`.
 
 ## 🧩 ESM Quick Start: Pure-JS PostgreSQL Auth Store
 

@@ -13,6 +13,11 @@
 - README and GitHub README cleanup with verified feature claims, ESM quick starts, and documentation links.
 - Anti-folch guard type now accepts `boolean`, `readonly string[]`, `ReadonlySet<string>`, or predicate.
 
+### Fixed
+- PostgreSQL: default advisory lock key kini diturunkan secara deterministik dari `schema + table` (signed 64-bit), dengan override `advisoryLockKey`.
+- File auth store: session lock menggunakan exclusive create (`'wx'`), token ownership, fsync, dan stale-PID reclaim yang lebih aman.
+- Auth keys: `keys.set` kini sequential dan fail-fast (partial write mungkin terjadi; caller wajib retry).
+
 ## 1.8.0-furina-rc.1 - 2026-11-29
 
 ### Added
