@@ -1,6 +1,6 @@
 import { gzipSync } from 'zlib'
 import { makeAuthStateFromStore } from '../../../Utils/auth-store'
-import { createNekoDBAuthStore } from '../../../Utils/auth/nekodb-auth'
+import { createNekoDBAuthStore, OWNER_MARK } from '../../../Utils/auth/nekodb-auth'
 import { importAuthState } from '../../../Utils/auth/backup-manager'
 import { makeCacheableSignalKeyStore } from '../../../Utils/auth-utils'
 import { LRUCacheStore } from '../../../Utils/cache-store'
@@ -13,7 +13,7 @@ import { adapterHarness, credentials, encode, snapshot } from './fault-adapters'
 describe('auth recovery regression reproducers', () => {
 	it('rejects a malformed stored NekoDB creds document instead of initializing a session', async () => {
 		const db = makeFakeNekoDB()
-		await db.insert('session', { k: 'creds.json', value: 17 })
+		await db.insert('session', { [OWNER_MARK]: true, k: 'creds.json', value: 17 })
 		const store = createNekoDBAuthStore(db, 'session')
 		const rejected = await makeAuthStateFromStore(store).then(
 			() => false,

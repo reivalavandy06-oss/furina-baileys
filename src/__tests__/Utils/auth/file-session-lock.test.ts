@@ -34,9 +34,35 @@ describe('file session lock', () => {
 
 	it('does not remove a lock whose token does not match', async () => {
 		await acquireSessionLock(dir)
-		await writeFile(join(dir, '.session.lock'), `pid=${process.pid}\ntoken=foreign-token\ntimestamp=${Date.now()}\n`, 'utf-8')
+		await writeFile(
+			join(dir, '.session.lock'),
+			`pid=${process.pid}\ntoken=foreign-token\ntimestamp=${Date.now()}\n`,
+			'utf-8'
+		)
 		await releaseSessionLock(dir)
 		await expect(readFile(join(dir, '.session.lock'), 'utf-8')).resolves.toContain('foreign-token')
+	})
+
+	it('does not remove a lock whose pid is only a prefix', async () => {
+		const foreignPid = `${process.pid}4`
+		await writeFile(join(dir, '.session.lock'), `pid=${foreignPid}\ntoken=foreign\ntimestamp=${Date.now()}\n`, 'utf-8')
+
+		await releaseSessionLock(dir)
+
+		await expect(readFile(join(dir, '.session.lock'), 'utf-8')).resolves.toContain(`pid=${foreignPid}`)
+	})
+
+	it('does not remove a lock whose token is only a prefix', async () => {
+		await acquireSessionLock(dir)
+		const lockPath = join(dir, '.session.lock')
+		const content = await readFile(lockPath, 'utf-8')
+		const token = content.match(/^token=(.+)$/m)?.[1]
+		expect(token).toBeDefined()
+		await writeFile(lockPath, content.replace(`token=${token}`, `token=${token}-suffix`), 'utf-8')
+
+		await releaseSessionLock(dir)
+
+		await expect(readFile(lockPath, 'utf-8')).resolves.toContain(`token=${token}-suffix`)
 	})
 
 	it('reclaims and acquires when the same process already holds a stale token', async () => {

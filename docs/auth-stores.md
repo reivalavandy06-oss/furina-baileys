@@ -13,12 +13,12 @@ produksi, `src/Utils/auth-store.ts` menyediakan kontrak `AuthStore` dan beberapa
 backend yang tetap mengembalikan field **`{ state, saveCreds }`** dengan bentuk
 runtime yang sama seperti versi lama.
 
-`@nekodb/client` adalah **optional peer dependency**. `better-sqlite3`, `mongodb`,
-dan `redis` dimuat lewat dynamic import tetapi **tidak** dideklarasikan sebagai
-`peerDependencies`; install manual hanya jika backend tersebut dipakai. Install
-biasa tidak menarik driver DB tersebut. `jimp`, `audio-decode`, `link-preview-js`,
-`saweria`, dan `trakteerjs` adalah optional peers; `sharp` tetap peer metadata
-baseline.
+`@nekodb/client`, `better-sqlite3`, `mongodb`, dan `redis` adalah optional peer
+dependencies. `pg` tidak dideklarasikan sebagai peer dependency dan dimuat lewat
+dynamic import. Install driver hanya jika backend tersebut dipakai; driver yang
+belum tersedia perlu di-install manual. Install biasa tidak menarik driver DB
+tersebut. `jimp`, `audio-decode`, `link-preview-js`, `saweria`, dan `trakteerjs`
+adalah optional peers; `sharp` tetap peer metadata baseline.
 
 ### Kontrak `AuthStore`
 
@@ -54,13 +54,32 @@ menerima `FileAuthOptions`:
   Signal corrupt. `'quarantine'` memindahkan file corrupt ke `*.corrupt-*` dan
   memperlakukannya sebagai hilang (Signal rebuild). Error I/O tidak pernah
   dikarantina.
-- `onRecovery`: callback saat `creds.json` dipulihkan dari `.bak` atau key
-  dikarantina.
+- `onRecovery`: callback saat `creds.json` dipulihkan dari `.bak` (primary korup,
+  atau primary hilang dengan `.bak` valid) atau key dikarantina.
 - `fsyncKeys`: fsync file key Signal (default `true`); `creds.json` selalu fsync.
+
+Perilaku backup file: pada save pertama tanpa `.bak` valid, store menulis
+`creds.json.bak` dari creds yang sudah divalidasi, lalu menulis primary; save
+berikutnya dengan primary valid merotasi primary lama ke `.bak`. Primary valid
+tanpa `.bak` atau dengan `.bak` invalid akan membuat/memperbaiki `.bak` dari
+primary tervalidasi saat pembacaan atau save identik; repair ini tidak memicu
+`onRecovery` dan tidak menimpa `.bak` valid yang sudah ada. Jika primary hilang
+dan `.bak` valid,
+primary dipulihkan dari backup dan `.bak` tetap dipertahankan. Jika `.bak` tidak
+valid saat primary hilang, pembacaan gagal dengan error; store tidak membuat sesi
+baru. Untuk memulai identitas baru, hapus file auth lama secara eksplisit. Event
+recovery untuk primary yang hilang memakai `quarantinedTo: null` karena tidak ada
+file korup yang disalin.
+
+- `AuthStore.remove` pada file backend mengembalikan `false` hanya untuk
+  ENOENT; error filesystem lain diteruskan.
+- Key file dengan `/`, `\`, `:`, atau exact `.`/`..` disanitasi. Key dengan
+  backslash tidak kompatibel dengan nama file lama dan perlu migrasi manual
+  jika pernah dipakai.
 
 ### SQLite
 
-Install driver secara manual (tidak dideklarasikan sebagai peer):
+Install driver secara manual (optional peer dependency):
 
 ```bash
 npm install better-sqlite3
@@ -87,9 +106,17 @@ quote eksplisit bila nama literal memuat karakter sintaks khusus. Helper tidak
 memberi otorisasi akses schema/tabel, dan schema attached harus sudah disiapkan
 caller pada factory raw.
 
+Pada POSIX, `useSQLiteAuthState` mencoba `chmod 0600` pada file DB dan sidecar
+`-wal`/`-shm` yang **sudah ada saat inisialisasi**. `:memory:` dan path URI
+`file:` dilewati. Sidecar yang dibuat setelah inisialisasi mengikuti perilaku
+SQLite/driver, jadi helper tidak menjamin semuanya selalu `0600`. Jika chmod
+gagal selain `ENOENT`, inisialisasi gagal (fail-closed). Raw
+`createSQLiteAuthStore` tidak melakukan hardening; caller bertanggung jawab atas
+permission file.
+
 ### MongoDB
 
-Install driver secara manual (tidak dideklarasikan sebagai peer):
+Install driver secara manual (optional peer dependency):
 
 ```bash
 npm install mongodb
@@ -107,7 +134,7 @@ const { state, saveCreds } = await useMongoDBAuthState({
 
 ### Redis
 
-Install driver secara manual (tidak dideklarasikan sebagai peer):
+Install driver secara manual (optional peer dependency):
 
 ```bash
 npm install redis
@@ -122,11 +149,18 @@ const { state, saveCreds } = await useRedisAuthState({
 })
 ```
 
-`table` dipakai sebagai **prefix key** untuk Redis (default `furina:auth`).
+`table` dipakai sebagai **prefix key** untuk Redis (default `furina:auth`);
+`createRedisAuthStore` menerima prefix yang sama sebagai argumen `prefix`.
+Prefix kosong atau non-string ditolak dengan Boom 400. Gunakan prefix non-empty
+dan unik per sesi/tenant. `keys()` dan `clear()` hanya menyentuh key dengan
+literal prefix; karakter glob di prefix di-escape. `clear()` memakai `SCAN` bila
+tersedia, memfilter key secara literal, lalu menghapus dalam batch (fallback
+`KEYS` hanya jika client tidak menyediakan `scan`). Helper ini tidak menambah
+jaminan atomicity atau distributed lock.
 
-### NekoDB
+### NekoDB (Experimental/Unverified Optional Adapter)
 
-Install peer dependency:
+Install peer dependency (optional):
 
 ```bash
 npm install @nekodb/client
@@ -206,8 +240,10 @@ Untuk satu instance bot, cache ini mempercepat pembacaan berulang. Kalau Anda
 
 NekoDB menghasilkan id dokumen sendiri, jadi setiap record dibedakan lewat field
 `k` (`creds.json`, `pre-key-1.json`, dst) dan ditandai field `________furina`.
-`keys()` dan `clear()` hanya menyentuh dokumen bertanda itu — record milik Anda
-sendiri di koleksi yang sama tidak akan tersentuh.
+Store hanya membaca, memperbarui, dan menghapus dokumen yang memiliki owner mark
+tersebut; dokumen asing dengan `k` yang sama diabaikan. Setiap dokumen yang
+ditulis melalui store selalu diberi owner mark, sehingga `keys()` dan `clear()`
+tidak menyentuh record lain di koleksi yang sama yang tidak ditulis oleh store.
 
 #### Peringatan keamanan
 
@@ -225,37 +261,64 @@ sendiri di koleksi yang sama tidak akan tersentuh.
 
 ```javascript
 const { usePostgreSQLAuthState, createPostgreSQLAuthStore } = require('@vanzzz/furina-baileys')
+const { Client } = require('pg')
 
 // install driver (pure JavaScript, tanpa node-gyp):
 //   npm install pg
 
-const auth = await usePostgreSQLAuthState(
-  { connectionString: process.env.DATABASE_URL },
-  { lockSession: true }
-)
+const client = new Client({ connectionString: process.env.DATABASE_URL })
+await client.connect()
+
+const auth = await usePostgreSQLAuthState(client, {
+  lockSession: true,
+  ownership: 'owned'
+})
 const { state, saveCreds } = auth
 
-// atau dengan pool yang sudah ada:
-const store = createPostgreSQLAuthStore(pool, { table: 'furina_auth' })
+// atau dengan pool milik caller (borrowed):
+const store = createPostgreSQLAuthStore(pool, {
+  table: 'furina_auth',
+  ownership: 'borrowed'
+})
 ```
 
-`pg` adalah optional peer dependency (pure JS, ringan di Termux/ARM). Gunakan
-`await closeAuthState(auth)` untuk melepas lock dan menutup resource yang dimiliki
-library. Mendukung `lockSession` (`pg_try_advisory_lock` / `pg_advisory_unlock`),
+`pg` adalah driver opsional yang di-install manual dan tidak dideklarasikan
+sebagai peer dependency; library memuatnya lewat dynamic import (pure JS, ringan
+di Termux/ARM). Gunakan `await closeAuthState(auth)` untuk melepas lock pada
+client tersebut dan menutup resource yang dimiliki library. Mendukung `lockSession` (`pg_try_advisory_lock` / `pg_advisory_unlock`),
 `compareAndSet` atomik, dan retry transien dengan backoff eksponensial untuk provider
 remote (Neon/Supabase).
 
 Advisory lock key default diturunkan secara deterministik dari `schema` + `table`
 (FNV-1a 64-bit, dikonversi ke signed bigint). Override dengan
-`advisoryLockKey` (number, bigint, atau string). Lock ini best-effort dan
-process/container-scoped; bukan jaminan global lintas instance yang tidak
-berbagi kunci yang sama.
+`advisoryLockKey` (number, bigint, atau string). Lock ini **session-scoped**
+dan best-effort. Lock dapat mengoordinasikan session lain yang memakai database
+dan key yang sama bila lock dipegang pada koneksi yang sama; `pg.Pool` tidak
+mem-pin koneksi, jadi gunakan `pg.Client` khusus atau koneksi yang di-pin. Ini
+bukan distributed lock umum.
+
+`schema` menentukan schema tabel untuk query dan `autoCreate`. Jika `schema`
+diisi, `table` harus unqualified, misalnya
+`{ schema: 'private', table: 'furina_auth' }`. Jika ingin memakai nama
+qualified, kosongkan `schema` dan gunakan
+`{ table: 'private.furina_auth' }`. Kombinasi `schema` dengan `table` yang sudah
+qualified ditolak. Helper tidak membuat schema; caller tetap harus menyiapkan
+schema dan memberinya otorisasi.
 
 ### Backup & restore
 
 `exportAuthState(store)` mengemas seluruh session (creds + Signal keys) menjadi
 satu Buffer gzip ber-metadata — cocok untuk backup terjadwal atau memindahkan
 session antar mesin:
+
+> [!WARNING]
+> Backup adalah gzip **plaintext**, bukan terenkripsi. Isinya mencakup
+> credentials dan Signal keys; siapa pun yang memegang file dapat memulihkan
+> sesi. Tidak ada checksum atau autentikasi — `peekAuthBackup` hanya memeriksa
+> struktur envelope. Helper tidak membatasi ukuran dekompresi, jadi jangan
+> memproses backup dari sumber tidak tepercaya. Export juga tidak memvalidasi
+> setiap record; record rusak baru terdeteksi saat restore. Simpan backup di
+> storage terenkripsi/akses terbatas, atau enkripsi sendiri sebelum diunggah.
 
 ```javascript
 const { makeWASocket, createFileAuthStore, exportAuthState } = require('@vanzzz/furina-baileys')
@@ -351,17 +414,23 @@ rollback disimpan terpisah tanpa menghentikan pemulihan key berikutnya.
 - `createSafeSaveCreds(saveCreds, options?)`: pembungkus coalesced retry/backoff untuk
   `saveCreds` dengan callback `onError` opsional, mencegah unhandled rejection saat
   gangguan jaringan/DB.
-- Cross-process session lock: `lockSession: true` pada `FileAuthOptions` /
-  `PostgreSQLAuthOptions` (file memakai exclusive create `wx` + token ownership +
-  fsync dengan reclaim stale-PID; PostgreSQL memakai `pg_try_advisory_lock`).
-  Lock bersifat best-effort dan process/container-scoped, bukan mutex global
-  lintas instance. Stale reclaim hanya terjadi jika pid mati atau pid milik
-  proses yang sama.
+- File session lock: `lockSession: true` pada `FileAuthOptions` memakai
+  exclusive create `wx` + token ownership + fsync dengan reclaim stale-PID.
+  Lock ini best-effort dan process/container-scoped; bukan mutex global lintas
+  instance. Stale reclaim hanya terjadi jika pid mati atau pid milik proses
+  yang sama.
+- PostgreSQL advisory lock: `lockSession: true` pada `PostgreSQLAuthOptions`
+  memakai `pg_try_advisory_lock`. Lock ini session-scoped dan best-effort;
+  dapat mengoordinasikan session lain yang memakai database + key yang sama
+  bila lock dipegang pada koneksi yang sama. `pg.Pool` tidak mem-pin koneksi;
+  gunakan `pg.Client` khusus atau koneksi yang di-pin untuk lock yang lebih
+  dapat diandalkan. Ini bukan distributed lock umum.
 - PostgreSQL advisory lock key: default diturunkan dari `schema` + `table`;
   override via `advisoryLockKey`.
 - Retensi quarantine: `maxQuarantineFiles` (default 20) membatasi file `.corrupt-*`.
-- SQLite: `PRAGMA journal_mode = WAL` + `PRAGMA synchronous = FULL` untuk keamanan
-  terhadap kehilangan daya.
+- SQLite: `PRAGMA journal_mode = WAL` + `PRAGMA synchronous = FULL` untuk
+  mengurangi risiko kehilangan data saat daya hilang; ini bukan jaminan terhadap
+  semua kegagalan disk/OS.
 
 ### Error recovery, concurrency, dan ownership
 
@@ -420,8 +489,10 @@ dan `makeAuthStateFromStore` tetap borrowed dan hanya mengembalikan state/saveCr
 client. Raw Mongo memakai callback close eksplisit (memoized). Raw Redis
 mempertahankan legacy close→quit tetapi kini idempotent; gunakan
 `createRedisAuthStore(client, prefix, { ownership: 'borrowed' })` untuk shared
-client agar store.close tidak menutup client tersebut. Factory raw tidak otomatis
-drain pekerjaan aplikasi yang di luar managed result.
+client agar store.close tidak menutup client tersebut. Raw PostgreSQL factory
+default-nya owned; gunakan `ownership: 'borrowed'` bila client/pool dimiliki
+caller agar `store.close()` tidak menutup resource tersebut. Factory raw tidak
+otomatis drain pekerjaan aplikasi yang di luar managed result.
 
 ```javascript
 const { closeAuthState } = require('@vanzzz/furina-baileys')

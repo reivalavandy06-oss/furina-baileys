@@ -127,22 +127,128 @@ describe('credentials: backup rotation and auto-restore', () => {
 		assert.equal(await readCredsFile(join(dir, 'creds.json')), null)
 	})
 
+	it('restores a missing primary from a valid backup and keeps the backup', async () => {
+		const file = join(dir, 'creds.json')
+		const backup = credsJson(5)
+		await writeFile(`${file}.bak`, backup)
+
+		const events: RecoveryEvent[] = []
+		const loaded = await readCredsFile(file, { onRecovery: event => events.push(event) })
+
+		assert.equal((loaded?.value as { registrationId: number }).registrationId, 5)
+		assert.equal(registrationOf(await readFile(file, 'utf-8')), 5)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), backup)
+		assert.equal(events.length, 1)
+		assert.equal(events[0]?.type, 'creds-restored-from-backup')
+		assert.equal(events[0]?.quarantinedTo, null)
+		assert.match((events[0]?.reason as Error).message, /missing/i)
+	})
+
+	it.each(['{}', 'garbage'])(
+		'rejects a missing primary with an invalid backup instead of starting a new session (%s)',
+		async invalid => {
+			const file = join(dir, 'creds.json')
+			await writeFile(`${file}.bak`, invalid)
+
+			await assert.rejects(readCredsFile(file), { message: /backup is malformed/i })
+			assert.equal(await exists(file), false)
+			assert.equal(await readFile(`${file}.bak`, 'utf-8'), invalid)
+		}
+	)
+
+	it('creates both primary and backup on the first save', async () => {
+		const file = join(dir, 'creds.json')
+		await writeCredsFile(file, credsJson(1))
+
+		assert.equal(registrationOf(await readFile(file, 'utf-8')), 1)
+		assert.equal(registrationOf(await readFile(`${file}.bak`, 'utf-8')), 1)
+	})
+
 	it('rotates the previous valid creds into .bak', async () => {
 		const file = join(dir, 'creds.json')
 		await writeCredsFile(file, credsJson(1))
-		assert.equal(await exists(`${file}.bak`), false)
+		assert.equal(registrationOf(await readFile(`${file}.bak`, 'utf-8')), 1)
 
 		await writeCredsFile(file, credsJson(2))
 		assert.equal(registrationOf(await readFile(file, 'utf-8')), 2)
 		assert.equal(registrationOf(await readFile(`${file}.bak`, 'utf-8')), 1)
 	})
 
+	it('repairs a missing backup from a valid primary on read without a recovery event', async () => {
+		const file = join(dir, 'creds.json')
+		const primary = credsJson(4)
+		await writeFile(file, primary)
+
+		const events: RecoveryEvent[] = []
+		const loaded = await readCredsFile(file, { onRecovery: event => events.push(event) })
+
+		assert.equal((loaded?.value as { registrationId: number }).registrationId, 4)
+		assert.equal(await readFile(file, 'utf-8'), primary)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), primary)
+		assert.equal(events.length, 0)
+	})
+
+	it.each(['{}', 'garbage'])('replaces an invalid backup from a valid primary on read (%s)', async invalid => {
+		const file = join(dir, 'creds.json')
+		const primary = credsJson(4)
+		await writeFile(file, primary)
+		await writeFile(`${file}.bak`, invalid)
+
+		const loaded = await readCredsFile(file)
+
+		assert.equal((loaded?.value as { registrationId: number }).registrationId, 4)
+		assert.equal(await readFile(file, 'utf-8'), primary)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), primary)
+	})
+
+	it('does not overwrite a valid backup that differs from the primary', async () => {
+		const file = join(dir, 'creds.json')
+		const primary = credsJson(2)
+		const backup = credsJson(1)
+		await writeFile(file, primary)
+		await writeFile(`${file}.bak`, backup)
+
+		const loaded = await readCredsFile(file)
+
+		assert.equal((loaded?.value as { registrationId: number }).registrationId, 2)
+		assert.equal(await readFile(file, 'utf-8'), primary)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), backup)
+	})
+
+	it('repairs a missing backup on an identical write without changing the primary', async () => {
+		const file = join(dir, 'creds.json')
+		const primary = credsJson(6)
+		await writeFile(file, primary)
+
+		await writeCredsFile(file, primary)
+
+		assert.equal(await readFile(file, 'utf-8'), primary)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), primary)
+	})
+
+	it('repairs an invalid backup on an identical write without changing the primary', async () => {
+		const file = join(dir, 'creds.json')
+		const primary = credsJson(6)
+		await writeFile(file, primary)
+		await writeFile(`${file}.bak`, '{}')
+
+		await writeCredsFile(file, primary)
+
+		assert.equal(await readFile(file, 'utf-8'), primary)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), primary)
+	})
+
 	it('an identical write is a no-op', async () => {
 		const file = join(dir, 'creds.json')
 		const same = credsJson(7)
 		await writeCredsFile(file, same)
+
+		const primary = await readFile(file, 'utf-8')
+		const backup = await readFile(`${file}.bak`, 'utf-8')
 		await writeCredsFile(file, same)
-		assert.equal(await exists(`${file}.bak`), false)
+
+		assert.equal(await readFile(file, 'utf-8'), primary)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), backup)
 	})
 
 	it('restores a truncated creds.json from the backup, keeps a corrupt copy and fires the event', async () => {
@@ -225,12 +331,23 @@ describe('credentials: backup rotation and auto-restore', () => {
 		assert.equal(registrationOf(await readFile(file, 'utf-8')), 1)
 	})
 
-	it('drops a stale backup when a brand-new session is written', async () => {
+	it('keeps a valid backup when a new session is written over a missing primary', async () => {
 		const file = join(dir, 'creds.json')
-		await writeFile(`${file}.bak`, credsJson(99))
+		const backup = credsJson(99)
+		await writeFile(`${file}.bak`, backup)
 
 		await writeCredsFile(file, credsJson(1))
-		assert.equal(await exists(`${file}.bak`), false)
+		assert.equal(registrationOf(await readFile(file, 'utf-8')), 1)
+		assert.equal(await readFile(`${file}.bak`, 'utf-8'), backup)
+	})
+
+	it('replaces an invalid backup when a new session is written over a missing primary', async () => {
+		const file = join(dir, 'creds.json')
+		await writeFile(`${file}.bak`, '{}')
+
+		await writeCredsFile(file, credsJson(1))
+		assert.equal(registrationOf(await readFile(file, 'utf-8')), 1)
+		assert.equal(registrationOf(await readFile(`${file}.bak`, 'utf-8')), 1)
 	})
 
 	it('accepts pre-pairing creds (no me/account) and unknown extra fields', async () => {
@@ -316,6 +433,8 @@ describe('useMultiFileAuthState', () => {
 		expect(await names(dir)).toEqual(['keep.tmp'])
 	})
 
+	// 25 fsync paralel bisa lambat di Termux/CI dengan memori rendah; timeout ini
+	// tidak mengubah assertion.
 	it('survives 25 concurrent saveCreds calls and ends with valid primary and backup', async () => {
 		const { state, saveCreds } = await useMultiFileAuthState(dir)
 		await saveCreds()
@@ -329,7 +448,7 @@ describe('useMultiFileAuthState', () => {
 		assert.equal(registrationOf(await readFile(join(dir, 'creds.json'), 'utf-8')), 25)
 		assert.ok(registrationOf(await readFile(join(dir, 'creds.json.bak'), 'utf-8')) >= 1)
 		assert.equal(pendingFileLocks(), 0)
-	})
+	}, 30_000)
 
 	describe('onCorruptKey', () => {
 		it('throws by default (historical strict behaviour)', async () => {

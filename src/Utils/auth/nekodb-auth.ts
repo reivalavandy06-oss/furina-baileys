@@ -21,7 +21,7 @@ const NEKODB_SPECIFIER = '@nekodb/client'
 
 /** Field marking every document written by this store, so `keys`/`clear` never
  * touch foreign documents that happen to share the collection. */
-const OWNER_MARK = '________furina'
+export const OWNER_MARK = '________furina'
 
 const MAX_ID_CACHE = 2048
 
@@ -140,7 +140,7 @@ export const createNekoDBAuthStore = (db: NekoDBLike, collectionName = 'baileys_
 		const cached = getCachedId(key)
 		if (cached) return cached
 
-		const rows = await client.search(collection, { k: key })
+		const rows = await client.search(collection, { [OWNER_MARK]: true, k: key })
 		const found = extractId(Array.isArray(rows) ? rows[0] : undefined)
 		if (found) setCachedId(key, found)
 

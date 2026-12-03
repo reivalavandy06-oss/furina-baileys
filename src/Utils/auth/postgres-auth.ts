@@ -1,16 +1,17 @@
 // furina-baileys — auth/postgres-auth.ts
 // Optional PostgreSQL auth state backend (pure JS, no native compilation).
 //
-// `pg` is an OPTIONAL peer dependency, resolved through a dynamic import so a
-// normal install never pulls it in. The user may pass an already-connected
-// `pg.Pool`/`pg.Client` (borrowed) or a connection config (owned).
+// `pg` is an optional driver dependency, resolved through a dynamic import so a
+// normal install never pulls it in. It is not declared as a peer dependency.
+// The user may pass an already-connected `pg.Pool`/`pg.Client` (borrowed) or a
+// connection config (owned).
 
 import { Boom } from '@hapi/boom'
 import type { AuthStore, AuthenticationState } from '../../Types'
 import type { AuthRecoveryOptions } from './file-io'
 import { makeCacheableSignalKeyStore } from '../auth-utils'
 import { makeAuthStateFromStore } from '../auth-store'
-import { quoteSQLiteIdentifier as quotePostgresIdentifier } from './sqlite-identifier'
+import { quoteSQLiteIdentifier } from './sqlite-identifier'
 import {
 	closeAfterFailedInitialization,
 	closeOnce,
@@ -24,7 +25,7 @@ const lazyLoad = async (specifier: string): Promise<Record<string, unknown>> => 
 	try {
 		return (await import(/* webpackIgnore: true */ specifier)) as Record<string, unknown>
 	} catch {
-		throw new Error('[furina-auth] optional peer dependency "pg" tidak ditemukan. Jalankan: npm install pg')
+		throw new Error('[furina-auth] driver opsional "pg" belum terpasang. Jalankan: npm install pg')
 	}
 }
 
@@ -110,11 +111,26 @@ export const resolveAdvisoryLockKey = (
 	return raw
 }
 
+const quotePostgresIdentifier = (input: string): string => {
+	try {
+		return quoteSQLiteIdentifier(input)
+	} catch (cause) {
+		const error = new Boom('Malformed PostgreSQL table identifier', { statusCode: 400 })
+		Object.defineProperty(error, 'cause', { value: cause })
+		throw error
+	}
+}
+
+const postgresTableIdentifier = (options: PostgreSQLAuthOptions): string => {
+	const table = options.table ?? 'furina_auth'
+	return quotePostgresIdentifier(options.schema ? `${options.schema}.${table}` : table)
+}
+
 export const createPostgreSQLAuthStore = (
 	client: PostgresClientLike,
 	options: PostgreSQLAuthOptions = {}
 ): AuthStore => {
-	const table = quotePostgresIdentifier(options.table ?? 'furina_auth')
+	const table = postgresTableIdentifier(options)
 	const maxRetries = options.maxRetries ?? 3
 	const retryDelayMs = options.retryDelayMs ?? 100
 
@@ -208,42 +224,43 @@ export const usePostgreSQLAuthState = async (
 			options.schema
 		)
 	} catch (error) {
-		if (owned && typeof client.end === 'function') await client.end().catch(() => undefined)
+		if (owned && typeof client.end === 'function') {
+			try {
+				await client.end()
+			} catch (cleanupError) {
+				const aggregate = new AggregateError(
+					[error, cleanupError],
+					'Invalid PostgreSQL advisory lock key and resource cleanup failed'
+				)
+				Object.defineProperty(aggregate, 'cause', { value: error })
+				throw aggregate
+			}
+		}
 		throw error
 	}
 	const close = closeOnce(async () => {
 		if (advisoryLocked) {
 			await client.query('SELECT pg_advisory_unlock($1)', [advisoryLockKey.toString()]).catch(() => undefined)
 		}
-		if (owned) await client.end?.()
+		if (owned && typeof client.end === 'function') await client.end()
 	})
 
-	if (options.lockSession) {
-		const res = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [advisoryLockKey.toString()])
-		advisoryLocked = Boolean(res.rows?.[0]?.locked)
-		if (!advisoryLocked) throw new Error('PostgreSQL session lock is held by another process')
-	}
-
-	const init = async () => {
+	const initialize = async () => {
+		if (options.lockSession) {
+			const res = await client.query('SELECT pg_try_advisory_lock($1) AS locked', [advisoryLockKey.toString()])
+			advisoryLocked = Boolean(res.rows?.[0]?.locked)
+			if (!advisoryLocked) throw new Error('PostgreSQL session lock is held by another process')
+		}
 		if (options.autoCreate !== false) {
-			const table = quotePostgresIdentifier(options.table ?? 'furina_auth')
+			const table = postgresTableIdentifier(options)
 			await client.query(`CREATE TABLE IF NOT EXISTS ${table} (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
 		}
+		const store = createPostgreSQLAuthStore(client, { ...options, ownership: owned ? 'owned' : 'borrowed' })
+		const managed = manageAuthenticationState(await makeAuthStateFromStore(store, options), close)
+		const legacy = exposeLegacyAuthenticationState(managed)
+		legacy.state.keys = makeCacheableSignalKeyStore(legacy.state.keys)
+		return legacy
 	}
 
-	try {
-		await closeAfterFailedInitialization(async () => {
-			await init()
-			return true
-		}, close)
-	} catch (error) {
-		throw error
-	}
-
-	const store = createPostgreSQLAuthStore(client, { ...options, ownership: owned ? 'owned' : 'borrowed' })
-	const managed = manageAuthenticationState(await makeAuthStateFromStore(store, options), close)
-	const legacy = exposeLegacyAuthenticationState(managed)
-	legacy.state.keys = makeCacheableSignalKeyStore(legacy.state.keys)
-
-	return legacy
+	return closeAfterFailedInitialization(initialize, close)
 }
