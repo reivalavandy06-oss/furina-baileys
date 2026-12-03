@@ -2,11 +2,33 @@
 
 [Indeks](index.md) · [Auth Store](auth-stores.md) · [Audit kompatibilitas Fase 13.7](architecture/api-compatibility-audit.md)
 
-Dokumen ini menjelaskan perubahan pada jalur rilis `1.7.0-furina` (termasuk
-`1.7.0-furina`). Isi branch pengembangan **belum tentu sama dengan package npm
+Dokumen ini menjelaskan perubahan pada jalur rilis `1.7.0-furina` dan catatan
+auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama dengan package npm
 `latest`**. Jangan menganggap fitur yang hanya ada di branch sudah tersedia dari npm
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
+
+## 1.8.0-furina-rc.3 — Auth Store Hardening
+
+- File auth: `.bak` dibuat pada save pertama tanpa `.bak` valid; primary hilang
+  dengan `.bak` valid dipulihkan; `.bak` invalid saat primary hilang adalah
+  error; primary valid akan memperbaiki `.bak` yang hilang/invalid tanpa
+  menimpa backup valid.
+- File auth: session lock diambil sebelum sweep `.tmp`/prune quarantine dan
+  dilepas saat startup gagal.
+- PostgreSQL: `schema` kini menentukan schema tabel untuk query dan `autoCreate`.
+  Isi `table` tanpa schema bila memakai `schema`, atau gunakan
+  `table: 'schema.table'` tanpa `schema`.
+- PostgreSQL: dokumentasi `lockSession` menegaskan advisory lock session-scoped;
+  gunakan `pg.Client` khusus atau koneksi yang di-pin untuk lock yang lebih
+  dapat diandalkan.
+- Redis: prefix kosong ditolak; `keys()`/`clear()` hanya menyentuh literal
+  prefix.
+- SQLite: file DB/WAL/SHM yang ada saat init di-`chmod 0600` pada POSIX.
+- NekoDB: hanya dokumen dengan owner mark yang dibaca/diubah/dihapus.
+- Key file dengan backslash/exact `.`/`..` disanitasi; migrasi manual jika
+  pernah memakai key backslash.
+- `remove()` file store meneruskan error filesystem selain ENOENT.
 
 ## Node.js
 
@@ -261,9 +283,12 @@ karena test doubles lulus.
 `usePostgreSQLAuthState` mendukung `lockSession`. Advisory lock key default
 diturunkan secara deterministik dari `schema` + `table` dengan FNV-1a 64-bit yang
 dikonversi ke signed bigint. Override dengan `advisoryLockKey`
-(number, bigint, atau string). Lock ini best-effort dan process/container-scoped;
-bukan mutex global lintas instance. `closeAuthState(auth)` melepas lock dan
-menutup resource yang dimiliki library.
+(number, bigint, atau string). Lock ini **session-scoped** dan best-effort;
+dapat mengoordinasikan session lain yang memakai database + key yang sama bila
+lock dipegang pada koneksi yang sama. `pg.Pool` tidak mem-pin koneksi, jadi
+gunakan `pg.Client` khusus atau koneksi yang di-pin untuk lock yang lebih dapat
+diandalkan. Ini bukan distributed lock umum. `closeAuthState(auth)` melepas lock
+pada client tersebut dan menutup resource yang dimiliki library.
 
 ## File session lock
 

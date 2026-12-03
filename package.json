@@ -1,6 +1,6 @@
 {
   "name": "@vanzzz/furina-baileys",
-  "version": "1.8.0-furina-rc.2",
+  "version": "1.8.0-furina-rc.3",
   "description": "Production-oriented fork of Baileys v7 for WhatsApp bots: multi-backend auth state, broadcast CRM, rich messages, anti-ban, TypeScript.",
   "keywords": [
     "whatsapp",

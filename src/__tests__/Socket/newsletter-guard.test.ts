@@ -1,15 +1,15 @@
 import { jest } from '@jest/globals'
 import { Boom } from '@hapi/boom'
 
-jest.mock('../../Utils/messages-media', () => ({
+jest.unstable_mockModule('../../Utils/messages-media', () => ({
 	generateProfilePicture: jest.fn(async () => ({ img: Buffer.from('') }))
 }))
 
-jest.mock('../../Socket/mex', () => ({
+jest.unstable_mockModule('../../Socket/mex', () => ({
 	executeWMexQuery: jest.fn(async () => ({ ok: true }))
 }))
 
-jest.mock('../../Socket/groups', () => ({
+jest.unstable_mockModule('../../Socket/groups', () => ({
 	makeGroupsSocket: () => ({
 		query: jest.fn(async () => ({
 			tag: 'result',
@@ -29,7 +29,7 @@ jest.mock('../../Socket/groups', () => ({
 	})
 }))
 
-import { makeNewsletterSocket } from '../../Socket/newsletter'
+const { makeNewsletterSocket } = await import('../../Socket/newsletter')
 
 describe('newsletterFollow anti-folch guard', () => {
 	it('allows follow by default', async () => {

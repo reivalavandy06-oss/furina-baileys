@@ -13,6 +13,7 @@ import {
 	pruneQuarantineFiles,
 	acquireSessionLock,
 	releaseSessionLock,
+	safeAuthFileName,
 	withFileLock,
 	writeCredsFile,
 	type FileAuthOptions
@@ -35,8 +36,7 @@ export const useMultiFileAuthState = async (
 	folder: string,
 	options: FileAuthOptions = {}
 ): Promise<{ state: AuthenticationState; saveCreds: () => Promise<void> }> => {
-	const fixFileName = (file: string) => file.replace(/\//g, '__').replace(/:/g, '-')
-	const pathOf = (file: string) => join(folder, fixFileName(file))
+	const pathOf = (file: string) => join(folder, safeAuthFileName(file))
 	const durableKeys = options.fsyncKeys !== false
 
 	const writeKey = (data: unknown, file: string) => {
@@ -83,13 +83,15 @@ export const useMultiFileAuthState = async (
 		await mkdir(folder, { recursive: true })
 	}
 
-	await sweepTempFiles(folder)
-	await pruneQuarantineFiles(folder, options.maxQuarantineFiles)
 	if (options.lockSession) await acquireSessionLock(folder)
 
 	try {
-		// A missing file is a new session. A corrupt one is restored from the backup or throws:
-		// it is never silently replaced by fresh credentials.
+		await sweepTempFiles(folder)
+		await pruneQuarantineFiles(folder, options.maxQuarantineFiles)
+
+		// A missing file is a new session when no valid backup exists. A corrupt file
+		// is restored from the backup or throws; it is never silently replaced by
+		// fresh credentials.
 		const loaded = await readCredsFile(pathOf(CREDS_FILE), options)
 		const creds = (loaded ? loaded.value : initAuthCreds()) as AuthenticationCreds
 

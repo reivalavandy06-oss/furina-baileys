@@ -4,10 +4,10 @@
 // Invariants (the reason this module exists):
 //  1. A record on disk is either the complete old version or the complete new
 //     version, never a truncated one: write to `<file>.tmp`, fsync, rename.
-//  2. `creds.json` always has a last-known-good copy in `creds.json.bak`, and the
-//     backup is only ever overwritten with content that was validated first.
-//  3. A corrupt `creds.json` is never replaced by fresh credentials. It is either
-//     restored from a valid backup or the error is thrown.
+//  2. After the first successful save, `creds.json` keeps a last-known-good copy
+//     in `creds.json.bak`; the backup is only ever overwritten with validated content.
+//  3. A missing `creds.json` is restored from a valid backup. A corrupt or missing
+//     record with an invalid backup throws; fresh credentials are never substituted.
 //  4. Locks are reference counted, so the lock table cannot grow without bound.
 
 import { open, readdir, readFile, rename, unlink } from 'fs/promises'
@@ -59,6 +59,14 @@ export const isAuthFileName = (name: string): boolean => {
 	if (!base.endsWith('.json')) return false
 	if (base === CREDS_FILE) return true
 	return AUTH_KEY_TYPES.some(type => base.startsWith(`${type}-`) || base.startsWith(`${type}__`))
+}
+
+/** Maps a record key to a safe single path component without changing normal names. */
+export const safeAuthFileName = (name: string): string => {
+	const sanitized = name.replace(/[\\/]/g, '__').replace(/:/g, '-')
+	if (sanitized === '.') return '__dot__'
+	if (sanitized === '..') return '__dotdot__'
+	return sanitized
 }
 
 export type CorruptKeyMode = 'throw' | 'quarantine'
@@ -255,19 +263,65 @@ const readValidBackup = async (path: string): Promise<LoadedCreds | null> => {
 }
 
 /**
+ * Ensures a validated primary has a usable backup. Does not overwrite a valid
+ * backup; a missing or invalid backup is replaced from the validated primary.
+ */
+const ensureBackupFromPrimary = async (path: string, raw: string): Promise<void> => {
+	const backupPath = path + BACKUP_SUFFIX
+	const backup = await readTextOrNull(backupPath)
+	if (backup === null || !isValidCredsText(backup)) {
+		await atomicWriteFile(backupPath, raw)
+	}
+}
+
+/**
+ * Reads the backup when the primary is missing. Unlike `readValidBackup`, this
+ * never turns malformed content or an I/O failure into "no backup": a missing
+ * primary must not silently become a brand-new session.
+ */
+const readBackupForMissingPrimary = async (path: string): Promise<LoadedCreds | null> => {
+	const raw = await readTextOrNull(path + BACKUP_SUFFIX)
+	if (raw === null) return null
+
+	try {
+		return { raw, value: parseValidCreds(raw) }
+	} catch (cause) {
+		const error = new Error('Stored authentication backup is malformed and primary credentials are missing')
+		Object.defineProperty(error, 'cause', { value: cause })
+		throw error
+	}
+}
+
+/**
  * Loads `creds.json`.
- *  - missing file            -> null (a genuinely new session)
- *  - valid file              -> its content
- *  - corrupt, valid `.bak`   -> backup restored (corrupt copy kept), `onRecovery` fired
- *  - corrupt, no valid `.bak`-> throws; fresh credentials are NEVER substituted
+ *  - missing file, no `.bak`   -> null (a genuinely new session)
+ *  - missing file, valid `.bak`-> backup restored to primary, backup kept, `onRecovery` fired
+ *  - missing file, invalid `.bak` -> throws; a new session is NEVER initialized
+ *  - valid file                -> its content; missing/invalid `.bak` repaired from primary
+ *  - corrupt, valid `.bak`     -> backup restored (corrupt copy kept), `onRecovery` fired
+ *  - corrupt, no valid `.bak`  -> throws; fresh credentials are NEVER substituted
  */
 export const readCredsFile = (path: string, options: AuthRecoveryOptions = {}): Promise<LoadedCreds | null> =>
 	withFileLock(path, async () => {
 		const raw = await readTextOrNull(path)
-		if (raw === null) return null
+		if (raw === null) {
+			const backup = await readBackupForMissingPrimary(path)
+			if (!backup) return null
 
+			await atomicWriteFile(path, backup.raw)
+			emitRecovery(options, {
+				type: 'creds-restored-from-backup',
+				key: CREDS_FILE,
+				reason: new Error('Primary credentials file is missing; restored from backup'),
+				quarantinedTo: null
+			})
+
+			return backup
+		}
+
+		let value: unknown
 		try {
-			return { raw, value: parseValidCreds(raw) }
+			value = parseValidCreds(raw)
 		} catch (primaryError) {
 			const backup = await readValidBackup(path)
 			if (!backup) throw primaryError
@@ -284,12 +338,17 @@ export const readCredsFile = (path: string, options: AuthRecoveryOptions = {}): 
 
 			return backup
 		}
+
+		await ensureBackupFromPrimary(path, raw)
+		return { raw, value }
 	})
 
 /**
  * Persists `creds.json` atomically and rotates the backup.
- * The backup is only replaced by the previous primary after that primary validated,
- * so a corrupt primary can never overwrite a good backup.
+ * The first save establishes a validated `.bak` before the primary. Later saves
+ * replace `.bak` with the previous primary only after that primary validated, so
+ * a corrupt primary can never overwrite a good backup. An identical save also
+ * repairs a missing or invalid backup from the validated primary.
  */
 export const writeCredsFile = (path: string, json: string): Promise<void> =>
 	withFileLock(path, async () => {
@@ -297,13 +356,26 @@ export const writeCredsFile = (path: string, json: string): Promise<void> =>
 		parseValidCreds(json)
 
 		const current = await readTextOrNull(path)
-		if (current === json) return
+		if (current === json) {
+			await ensureBackupFromPrimary(path, current)
+			return
+		}
 
+		const backupPath = path + BACKUP_SUFFIX
 		if (current === null) {
-			// New identity: an older backup belongs to a different session and must not survive.
-			await unlink(path + BACKUP_SUFFIX).catch(() => undefined)
-		} else if (isValidCredsText(current)) {
-			await atomicWriteFile(path + BACKUP_SUFFIX, current)
+			const existingBackup = await readTextOrNull(backupPath)
+			if (existingBackup === null || !isValidCredsText(existingBackup)) {
+				// First save, or no usable backup: establish a known-good backup
+				// before touching the primary. If this fails, the primary is unchanged.
+				await atomicWriteFile(backupPath, json)
+			}
+
+			await atomicWriteFile(path, json)
+			return
+		}
+
+		if (isValidCredsText(current)) {
+			await atomicWriteFile(backupPath, current)
 		}
 
 		await atomicWriteFile(path, json)
@@ -439,8 +511,8 @@ export const releaseSessionLock = async (folder: string): Promise<void> => {
 
 	try {
 		const content = await readFile(file, 'utf-8')
-		const shouldRemove = token ? content.includes(`token=${token}`) : content.includes(`pid=${process.pid}`)
-		if (shouldRemove) await unlink(file).catch(() => undefined)
+		const expected = token ? `token=${token}` : `pid=${process.pid}`
+		if (content.split(/\r?\n/).includes(expected)) await unlink(file).catch(() => undefined)
 	} catch {
 		// ignore
 	}

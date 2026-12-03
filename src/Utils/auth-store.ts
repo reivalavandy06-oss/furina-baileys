@@ -9,6 +9,7 @@
 // Every helper retains `{ state, saveCreds }`; internally owned DB wrappers can be
 // closed through `closeAuthState()` without changing that historical shape.
 
+import { Boom } from '@hapi/boom'
 import { mkdir, stat, unlink } from 'fs/promises'
 import { join } from 'path'
 import { proto } from '../../WAProto/index.js'
@@ -16,6 +17,7 @@ import type { AuthStateOptions, AuthStore, AuthenticationCreds, SignalDataTypeMa
 import { initAuthCreds } from './auth-utils'
 import { BufferJSON } from './generics'
 import { quoteSQLiteIdentifier } from './auth/sqlite-identifier'
+import { hardenSqliteAuthFile } from './auth/sqlite-permissions'
 import {
 	closeAfterFailedInitialization,
 	closeAuthState,
@@ -41,6 +43,7 @@ import {
 	pruneQuarantineFiles,
 	acquireSessionLock,
 	releaseSessionLock,
+	safeAuthFileName,
 	withFileLock,
 	writeCredsFile,
 	readCredsFile,
@@ -183,19 +186,23 @@ export const makeAuthStateFromStore = async (
 }
 
 // ── file backend (default) ───────────────────────────────────────────────
-const safeFileName = (name: string) => name.replace(/\//g, '__').replace(/:/g, '-')
-
 export const createFileAuthStore = async (folder: string, options: FileAuthOptions = {}): Promise<FileAuthStore> => {
 	const info = await stat(folder).catch(missingFileOnly)
 	if (info && !info.isDirectory()) {
 		throw new Error(`found something that is not a directory at ${folder}`)
 	}
 	if (!info) await mkdir(folder, { recursive: true })
-	await sweepTempFiles(folder)
-	await pruneQuarantineFiles(folder, options.maxQuarantineFiles)
 	if (options.lockSession) await acquireSessionLock(folder)
 
-	const path = (key: string) => join(folder, safeFileName(key))
+	try {
+		await sweepTempFiles(folder)
+		await pruneQuarantineFiles(folder, options.maxQuarantineFiles)
+	} catch (error) {
+		if (options.lockSession) await releaseSessionLock(folder).catch(() => undefined)
+		throw error
+	}
+
+	const path = (key: string) => join(folder, safeAuthFileName(key))
 
 	const read = async (key: string): Promise<string | null> => {
 		const file = path(key)
@@ -233,8 +240,9 @@ export const createFileAuthStore = async (folder: string, options: FileAuthOptio
 			try {
 				await withFileLock(file, () => unlink(file))
 				return true
-			} catch {
-				return false
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return false
+				throw error
 			}
 		},
 		keys: () => listRecordFiles(folder),
@@ -373,6 +381,8 @@ export const useSQLiteAuthState = async (
 		db.prepare('PRAGMA journal_mode = WAL').run()
 		db.prepare('PRAGMA synchronous = FULL').run()
 		db.prepare('CREATE TABLE IF NOT EXISTS ' + identifier + ' (key TEXT PRIMARY KEY, value TEXT)').run()
+		// Covers files present now; sidecars created later follow SQLite/driver behavior.
+		await hardenSqliteAuthFile(path)
 		return exposeLegacyAuthenticationState(
 			manageAuthenticationState(await makeAuthStateFromStore(createSQLiteAuthStore(db, table)), close)
 		)
@@ -435,6 +445,9 @@ export const useMongoDBAuthState = async (options: AuthStateOptions = {}): Promi
 	}, close)
 }
 
+/** Escape Redis glob metacharacters so a literal prefix never widens a match. */
+const escapeRedisGlob = (value: string): string => value.replace(/[\\*?[\]]/g, '\\$&')
+
 /**
  * Builds an `AuthStore` over an already-connected Redis client. `prefix` isolates
  * one session inside a shared database.
@@ -443,66 +456,72 @@ export const createRedisAuthStore = (
 	client: RedisClientLike,
 	prefix = 'furina:auth:',
 	options: { ownership?: 'owned' | 'borrowed' } = {}
-): AuthStore => ({
-	backend: 'redis',
-	get: async key => await client.get(prefix + key),
-	getMany: async keys => {
-		if (keys.length === 0) return {}
+): AuthStore => {
+	if (typeof prefix !== 'string' || prefix.length === 0) {
+		throw new Boom('Redis auth prefix must be a non-empty string', { statusCode: 400 })
+	}
 
-		const values = await client.mGet(keys.map(key => prefix + key))
-		const out: Record<string, string> = {}
-		keys.forEach((key, index) => {
-			const value = values[index]
-			if (value !== null && value !== undefined) out[key] = value
-		})
-		return out
-	},
-	set: async (key, value) => {
-		await client.set(prefix + key, value)
-	},
-	setMany: async entries => {
-		for (const [key, value] of Object.entries(entries)) {
+	const pattern = `${escapeRedisGlob(prefix)}*`
+
+	return {
+		backend: 'redis',
+		get: async key => await client.get(prefix + key),
+		getMany: async keys => {
+			if (keys.length === 0) return {}
+
+			const values = await client.mGet(keys.map(key => prefix + key))
+			const out: Record<string, string> = {}
+			keys.forEach((key, index) => {
+				const value = values[index]
+				if (value !== null && value !== undefined) out[key] = value
+			})
+			return out
+		},
+		set: async (key, value) => {
 			await client.set(prefix + key, value)
-		}
-	},
-	remove: async key => {
-		const deleted = await client.del([prefix + key])
-		return typeof deleted === 'number' ? deleted > 0 : true
-	},
-	keys: async () =>
-		(await client.keys(`${prefix}*`)).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)),
-	clear: async () => {
-		const escapedPrefix = prefix.replace(/\\/g, '\\\\').replace(/[*?[\]]/g, '\\$&')
-		const pattern = `${escapedPrefix}*`
-		const matched = new Set<string>()
-		let cursor = '0'
+		},
+		setMany: async entries => {
+			for (const [key, value] of Object.entries(entries)) {
+				await client.set(prefix + key, value)
+			}
+		},
+		remove: async key => {
+			const deleted = await client.del([prefix + key])
+			return typeof deleted === 'number' ? deleted > 0 : true
+		},
+		keys: async () =>
+			(await client.keys(pattern)).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)),
+		clear: async () => {
+			const matched = new Set<string>()
+			let cursor = '0'
 
-		if (typeof client.scan === 'function') {
-			do {
-				const reply = await client.scan(cursor, { MATCH: pattern, COUNT: 100 })
-				cursor = String(reply.cursor)
-				for (const key of reply.keys) {
+			if (typeof client.scan === 'function') {
+				do {
+					const reply = await client.scan(cursor, { MATCH: pattern, COUNT: 100 })
+					cursor = String(reply.cursor)
+					for (const key of reply.keys) {
+						if (key.startsWith(prefix)) matched.add(key)
+					}
+				} while (cursor !== '0')
+			} else {
+				for (const key of await client.keys(pattern)) {
 					if (key.startsWith(prefix)) matched.add(key)
 				}
-			} while (cursor !== '0')
-		} else {
-			for (const key of await client.keys(`${prefix}*`)) {
-				if (key.startsWith(prefix)) matched.add(key)
 			}
-		}
 
-		const keys = [...matched]
-		if (keys.length === 0) return
+			const keys = [...matched]
+			if (keys.length === 0) return
 
-		const deleteKeys = typeof client.unlink === 'function' ? client.unlink.bind(client) : client.del.bind(client)
-		for (let index = 0; index < keys.length; index += 100) {
-			await deleteKeys(keys.slice(index, index + 100))
-		}
-	},
-	close: closeOnce(async () => {
-		if (options.ownership !== 'borrowed') await client.quit()
-	})
-})
+			const deleteKeys = typeof client.unlink === 'function' ? client.unlink.bind(client) : client.del.bind(client)
+			for (let index = 0; index < keys.length; index += 100) {
+				await deleteKeys(keys.slice(index, index + 100))
+			}
+		},
+		close: closeOnce(async () => {
+			if (options.ownership !== 'borrowed') await client.quit()
+		})
+	}
+}
 
 export const useRedisAuthState = async (options: AuthStateOptions = {}): Promise<AuthenticationStateResult> => {
 	const mod = await lazyLoad('redis')
