@@ -15,7 +15,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
   <a href="package.json"><img alt="Dual CJS/ESM" src="https://img.shields.io/badge/module-dual%20CJS%2FESM-brightgreen.svg"></a>
 </p>
 
-<p align="center"><code>v1.8.0-furina-rc.2</code> · Upstream Base: <code>WhiskeySockets/Baileys v7.0.0-rc14</code> · <code>Node.js >= 22.0.0</code></p>
+<p align="center"><code>v1.8.0-furina-rc.3</code> · Upstream Base: <code>WhiskeySockets/Baileys v7.0.0-rc14</code> · <code>Node.js >= 22.0.0</code></p>
 
 > [!CAUTION]
 > **Breaking changes:** Baileys v7 (`7.0.0-rc14`) memperkenalkan perubahan besar pada koneksi,
@@ -70,7 +70,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
 
 ### Informasi Versi & Basis Fork
 
-- **Versi Paket Fork:** `@vanzzz/furina-baileys@1.8.0-furina-rc.2` (output dual CommonJS & ESM, TypeScript 5.9).
+- **Versi Paket Fork:** `@vanzzz/furina-baileys@1.8.0-furina-rc.3` (output dual CommonJS & ESM, TypeScript 5.9).
 - **Titik & Asal Fork Upstream:** Di-fork dari repositori resmi [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) pada tag rilis **[v7.0.0-rc14](https://github.com/WhiskeySockets/Baileys/releases/tag/v7.0.0-rc14)** (commit sinkronisasi `7e7b075`), yaitu rilis kandidat ke-14 dari generasi Baileys v7 yang menjadi titik potong terakhir sebelum pengembangan mandiri fork ini.
 - **Karakteristik Basis `v7.0.0-rc14`:** Merombak protokol WhatsApp Web ke arsitektur Baileys v7 dengan dukungan identitas ganda LID (`@lid`) dan PN (`@s.whatsapp.net`) lewat `remoteJidAlt`, pembaruan skema protobuf `WAProto`, mekanisme *Trusted Contact token* (`tctoken`), serta penyesuaian siklus sinkronisasi *App State* dan *Auth State*.
 - **Syarat Runtime Fork:** `Node.js >= 22.0.0` (Node.js 20 sudah End-of-Life; menggunakan dependensi murni JavaScript tanpa kompilasi native wajib sehingga ringan dijalankan di VPS maupun Termux Android).
@@ -88,7 +88,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
 - **Button & carousel** — 17 tipe button native, plus `MessageBuilder` fluent untuk compose pesan kompleks
 - **AI Rich Message** — `RichMessageBuilder`/`ORich` untuk teks kaya, code, tabel, embedded screens (A2UI), album, tombol native, dan DSL markdown (`parseRichMarkdown`)
 - **Donation Integrations (Trakteer & Saweria)** — listener WebSocket donasi opsional dengan dukungan multi-target JID (PC, Grup, Channel)
-- **Multi-backend auth store** — `useSQLiteAuthState`/`useMongoDBAuthState`/`useRedisAuthState`/`usePostgreSQLAuthState` (driver di-install manual; NekoDB optional peer — Experimental/Unverified Optional Adapter) di atas kontrak `AuthStore`; hardening: atomic writes, rotating `creds.json.bak`, `onCorruptKey`, `onRecovery`, `lockSession`, `createSafeSaveCreds`
+- **Multi-backend auth store** — `useSQLiteAuthState`/`useMongoDBAuthState`/`useRedisAuthState`/`usePostgreSQLAuthState` (driver di-install manual; NekoDB optional peer — Experimental/Unverified Optional Adapter) di atas kontrak `AuthStore`; hardening: atomic per-file writes, `creds.json.bak` dibuat pada save pertama tanpa `.bak` valid dan dirotasi setelahnya, primary valid dengan `.bak` hilang/invalid diperbaiki dari primary, primary korup/hilang dengan `.bak` valid dipulihkan saat pembacaan, primary hilang dengan `.bak` invalid tetap error saat pembacaan (penulisan creds baru dapat menggantinya), `onCorruptKey`, `onRecovery`, `lockSession`, `createSafeSaveCreds`
 - **Username management** — `checkUsername`, `setUsername`, `getMyUsername`, `findUserByUsername`
 - **Message search index** — `MessageSearchIndex` untuk pencarian full-text & regex atas riwayat pesan
 - **Scheduler & auto-reply** — `MessageScheduler` untuk pesan terjadwal, `AutoReplyEngine` untuk balasan berbasis aturan
@@ -197,7 +197,7 @@ const sockBusiness = await start('session-business', Browsers.businessAndroid('C
 
 ---
 
-## 🧩 ESM Quick Start: Crash-Safe Auth Store (1.8.0-furina-rc.2)
+## 🧩 ESM Quick Start: File Auth Store dengan Atomic Writes (1.8.0-furina-rc.3)
 
 ```js
 import { makeWASocket, useMultiFileAuthState, createSafeSaveCreds } from '@vanzzz/furina-baileys'
@@ -216,9 +216,17 @@ const sock = makeWASocket({ auth: state })
 sock.ev.on('creds.update', safeSaveCreds)
 ```
 
-Atomic writes (`.tmp` + `fsync` + `rename`), validated rotating `creds.json.bak`,
-quarantine retention (max 20 `.corrupt-*`), and stale-PID session lock protect sessions
-on Termux/VPS. Lihat [docs/auth-stores.md](docs/auth-stores.md).
+Atomic per-file writes (`.tmp` + `fsync` + `rename`); `creds.json.bak` dibuat
+pada save pertama tanpa `.bak` valid; save berikutnya dengan primary valid
+merotasi primary lama ke `.bak`. Primary valid dengan `.bak` hilang atau invalid
+akan membuat/memperbaiki `.bak` dari primary saat pembacaan atau save identik;
+backup valid yang sudah ada tidak ditimpa. Primary yang korup atau hilang dengan
+`.bak` valid dipulihkan otomatis saat pembacaan/startup; primary hilang dengan
+`.bak` invalid menyebabkan error saat pembacaan, bukan sesi baru. Penulisan creds baru dapat mengganti `.bak`
+yang invalid. Untuk memulai identitas baru, hapus file auth lama secara
+eksplisit. Quarantine retention (max 20 `.corrupt-*`) dan session lock
+best-effort/process-scoped tersedia untuk Termux/VPS.
+Lihat [docs/auth-stores.md](docs/auth-stores.md).
 Hardening P0: deterministic PostgreSQL `advisoryLockKey`, file session lock with exclusive create (`'wx'`) + token ownership, and sequential fail-fast `keys.set`.
 
 ## 🧩 ESM Quick Start: Pure-JS PostgreSQL Auth Store
@@ -228,25 +236,37 @@ npm install pg
 ```
 
 ```js
-import { makeWASocket, usePostgreSQLAuthState } from '@vanzzz/furina-baileys'
+import { makeWASocket, usePostgreSQLAuthState, closeAuthState } from '@vanzzz/furina-baileys'
+import pg from 'pg'
 
-const { state, saveCreds, close } = await usePostgreSQLAuthState(
-  { connectionString: process.env.DATABASE_URL },
-  { lockSession: true }
-)
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL })
+await client.connect()
+
+const auth = await usePostgreSQLAuthState(client, {
+  lockSession: true,
+  ownership: 'owned'
+})
+const { state, saveCreds } = auth
 
 const sock = makeWASocket({ auth: state })
 sock.ev.on('creds.update', saveCreds)
 
 // saat bot mati:
-await close()
+await closeAuthState(auth)
 ```
+
+`lockSession` memakai advisory lock PostgreSQL yang **session-scoped** dan
+best-effort. Lock ini dapat mengoordinasikan instance yang memakai database
+dan key yang sama bila lock dipegang pada koneksi yang sama. `pg.Pool` tidak
+menjamin `pg_try_advisory_lock` dan `pg_advisory_unlock` berjalan pada koneksi
+yang sama, jadi gunakan `pg.Client` khusus atau koneksi yang di-pin untuk lock
+yang lebih dapat diandalkan. Ini bukan distributed lock umum.
 
 `pg` adalah pure JavaScript (tanpa `node-gyp`). Lihat [docs/auth-stores.md](docs/auth-stores.md)
 untuk SQLite (`WAL` + `synchronous=FULL`), MongoDB, Redis, NekoDB, `migrateAuthState`,
 dan `exportAuthState` / `importAuthState`.
 
-## 🛡️ Keamanan & Anti-Folch Guard (1.8.0-furina-rc.2)
+## 🛡️ Keamanan & Anti-Folch Guard (1.8.0-furina-rc.3)
 
 Library ini tidak memanggil `newsletterFollow` secara otomatis atau tersembunyi. Guard ini hanya memblokir panggilan programatik ke `sock.newsletterFollow(jid)`; `newsletterUnfollow` tetap diizinkan. Default `false`, jadi perilaku lama tidak berubah.
 

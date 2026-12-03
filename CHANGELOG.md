@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+## 1.8.0-furina-rc.3 - 2026-12-03
+
+### Security
+- NekoDB: owner-mark scoping pada read/update/delete; dokumen asing dengan `k` yang sama diabaikan.
+- PostgreSQL: seluruh inisialisasi dibungkus cleanup; owned client ditutup dan advisory lock dilepas saat lock/autoCreate/creds gagal; cleanup error di-aggregate tanpa menimpa error asli.
+- Redis: prefix kosong/non-string ditolak; glob prefix di-escape; `keys()`/`clear()` hanya menyentuh literal prefix; `clear()` memakai `SCAN` + batch dan borrowed close tetap no-op.
+- SQLite: file DB/WAL/SHM yang ada saat init di-`chmod 0600` pada POSIX; `:memory:` dan URI `file:` dilewati.
+- File auth: session lock diambil sebelum sweep `.tmp`/prune quarantine dan dilepas saat startup gagal.
+- `safeAuthFileName`: `/`, `\`, `:`, dan exact `.`/`..` disanitasi untuk mencegah path traversal.
+
+### Fixed
+- File creds: save pertama tanpa `.bak` valid membuat `.bak` tervalidasi; primary hilang dengan `.bak` valid dipulihkan; `.bak` invalid saat primary hilang menjadi error, bukan sesi baru; primary valid dengan `.bak` hilang/invalid diperbaiki dari primary tanpa menimpa `.bak` valid.
+- File store: `remove()` hanya mengembalikan `false` untuk ENOENT; error filesystem lain diteruskan.
+- PostgreSQL: `schema` sekarang dipakai untuk query dan `autoCreate`; `table` harus unqualified jika `schema` diisi; identifier error memakai pesan PostgreSQL yang benar.
+- File session lock: `releaseSessionLock` mencocokkan baris `pid`/`token` secara exact, bukan substring.
+
+### Changed
+- Redis prefix kosong kini ditolak dengan Boom 400.
+- PostgreSQL `schema`/`table` qualification kini memengaruhi query dan `autoCreate`, bukan hanya advisory lock key.
+- Key file dengan backslash atau exact `.`/`..` disanitasi; key lama dengan backslash memerlukan migrasi manual jika pernah dipakai.
+- `.bak` file auth kini tersedia sejak save pertama tanpa `.bak` valid; perilaku recovery didokumentasikan ulang.
+
+### Documentation
+- README dan `docs/auth-stores.md` diperbarui agar tidak menyebut driver non-peer sebagai peer dependency; `pg` tetap driver opsional yang dimuat lewat dynamic import.
+- Dokumentasi backup menegaskan bahwa export gzip adalah plaintext, bukan terenkripsi.
+- Dokumentasi PostgreSQL `lockSession` dan ownership raw factory dikoreksi: advisory lock bersifat session-scoped, contoh memakai dedicated `pg.Client`, dan shared pool memakai `ownership: 'borrowed'`.
+- Label NekoDB tetap Experimental/Unverified Optional Adapter.
+- `docs/upgrade-notes.md` menambahkan catatan perilaku auth store rc.3.
+
+### Verification
+- Auth Store targeted + full functional suite: 36 suite, 473 test pass dengan `CRASH_ROUNDS=1`.
+- Full default 40 crash rounds tidak diklaim PASS pada environment low-memory; jalankan di host stabil bila release gate memerlukannya.
+
 ## 1.8.0-furina-rc.2 - 2026-12-01
 
 ### Added
