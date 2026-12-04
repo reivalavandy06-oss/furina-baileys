@@ -11373,6 +11373,40 @@ export namespace proto {
         public static getTypeUrl(typeUrlPrefix?: string): string;
     }
 
+    interface IStickerAudio {
+        url?: (string|null);
+        mimetype?: (string|null);
+        fileSha256?: (Uint8Array|null);
+        fileLength?: (number|Long|null);
+        seconds?: (number|null);
+        mediaKey?: (Uint8Array|null);
+        fileEncSha256?: (Uint8Array|null);
+        directPath?: (string|null);
+        mediaKeyTimestamp?: (number|Long|null);
+        waveform?: (Uint8Array|null);
+    }
+
+    class StickerAudio implements IStickerAudio {
+        constructor(p?: proto.IStickerAudio);
+        public url?: (string|null);
+        public mimetype?: (string|null);
+        public fileSha256?: (Uint8Array|null);
+        public fileLength?: (number|Long|null);
+        public seconds?: (number|null);
+        public mediaKey?: (Uint8Array|null);
+        public fileEncSha256?: (Uint8Array|null);
+        public directPath?: (string|null);
+        public mediaKeyTimestamp?: (number|Long|null);
+        public waveform?: (Uint8Array|null);
+        public static create(properties?: proto.IStickerAudio): proto.StickerAudio;
+        public static encode(m: proto.IStickerAudio, w?: $protobuf.Writer): $protobuf.Writer;
+        public static decode(r: ($protobuf.Reader|Uint8Array), l?: number): proto.StickerAudio;
+        public static fromObject(d: { [k: string]: any }): proto.StickerAudio;
+        public static toObject(m: proto.StickerAudio, o?: $protobuf.IConversionOptions): { [k: string]: any };
+        public toJSON(): { [k: string]: any };
+        public static getTypeUrl(typeUrlPrefix?: string): string;
+    }
+
     interface IStickerMetadata {
         url?: (string|null);
         fileSha256?: (Uint8Array|null);
@@ -11388,6 +11422,7 @@ export namespace proto {
         isLottie?: (boolean|null);
         imageHash?: (string|null);
         isAvatarSticker?: (boolean|null);
+        audio?: (proto.IStickerAudio|null);
     }
 
     class StickerMetadata implements IStickerMetadata {
@@ -11406,6 +11441,7 @@ export namespace proto {
         public isLottie?: (boolean|null);
         public imageHash?: (string|null);
         public isAvatarSticker?: (boolean|null);
+        public audio?: (proto.IStickerAudio|null);
         public static create(properties?: proto.IStickerMetadata): proto.StickerMetadata;
         public static encode(m: proto.IStickerMetadata, w?: $protobuf.Writer): $protobuf.Writer;
         public static decode(r: ($protobuf.Reader|Uint8Array), l?: number): proto.StickerMetadata;
@@ -12786,6 +12822,7 @@ export namespace proto {
             isLottie?: (boolean|null);
             imageHash?: (string|null);
             isAvatarSticker?: (boolean|null);
+            audio?: (proto.IStickerAudio|null);
         }
 
         class StickerAction implements IStickerAction {
@@ -12803,6 +12840,7 @@ export namespace proto {
             public isLottie?: (boolean|null);
             public imageHash?: (string|null);
             public isAvatarSticker?: (boolean|null);
+            public audio?: (proto.IStickerAudio|null);
             public static create(properties?: proto.SyncActionValue.IStickerAction): proto.SyncActionValue.StickerAction;
             public static encode(m: proto.SyncActionValue.IStickerAction, w?: $protobuf.Writer): $protobuf.Writer;
             public static decode(r: ($protobuf.Reader|Uint8Array), l?: number): proto.SyncActionValue.StickerAction;

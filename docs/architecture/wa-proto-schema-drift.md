@@ -310,3 +310,42 @@ Hasil validasi:
 - `git diff --check`: **pass**.
 
 Catatan: belum ada send/download dan belum ada `StickerAudio` metadata. Batch ini hanya schema pesan untuk decode/encode sound sticker.
+
+### Batch 0b — StickerAudio metadata (executed)
+
+Tanggal: 2026-12-04. Branch: `feat/waproto-sticker-audio-schema`.
+
+Field yang ditambahkan:
+
+- `StickerAudio`: field `1–5`, `7–10`, `19` (`url`, `mimetype`, `fileSha256`, `fileLength`, `seconds`, `mediaKey`, `fileEncSha256`, `directPath`, `mediaKeyTimestamp`, `waveform`).
+- `StickerMetadata.audio = 15`.
+- `StickerAction.audio = 14`.
+
+Hash setelah patch:
+
+| File | SHA-256 |
+|---|---|
+| `WAProto.proto` | `07f01f05429d59b0c99a2763373a53220ca5938f71e79ae3acc709a42b0d66fd` |
+| `index.js` | `7ee397c9f32f4f4757104f6de83b96b68e6887e8c3148b3c4dd4a959d23fc3b5` |
+| `index.d.ts` | `d6d8d3b285955c76ef1c3ec330d9649a609b1dbcd90cc1e7bd307d6098e59116` |
+
+Diff generated nyata:
+
+| File | Insertions | Deletions |
+|---|---:|---:|
+| `WAProto/WAProto.proto` | 15 | 0 |
+| `WAProto/index.js` | 355 | 0 |
+| `WAProto/index.d.ts` | 38 | 0 |
+
+Hasil validasi:
+
+- Test baru `src/__tests__/WAProto/sticker-audio-metadata.test.ts`: **8/8 pass**.
+- `yarn tsc --noEmit`: **pass**.
+- Full suite `NODE_OPTIONS="--max-old-space-size=2048" CRASH_ROUNDS=1 yarn test --runInBand`: **97 suites, 1.556 tests pass**.
+- `yarn build`: **pass**.
+- `npm run security:check`: **pass**.
+- `npm run check:docs`: **pass**.
+- `git diff --check`: **pass**.
+- Heap 512 MB tidak dijalankan ulang pada 0b; percobaan 0a OOM (exit 129).
+
+Catatan: metadata only; belum dipakai runtime, belum ada send/download, dan belum ada perubahan socket behavior.
