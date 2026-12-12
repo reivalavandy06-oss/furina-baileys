@@ -243,3 +243,85 @@ Test yang perlu ditambah nanti:
 - perilaku download.
 
 Status akhir: **schema VERIFIED; wire capture NOT RUN; send implementation NOT READY.**
+
+## Capture 1a — real sound sticker
+
+Tanggal capture: **2026-12-05** (mtime `raw.bin`: UTC 15:42:39–15:42:59; lokal WIB 22:42:39–22:42:59).
+
+- **5 capture live** dengan `upsert.type = notify`; **84 capture history sync** dihapus sebelum analisis final.
+- Path wrapper terkonfirmasi: `audioStickerMessage.message.stickerMessage.audioMessage`.
+- Top-level `Message` pada semua capture: `messageContextInfo`, `audioStickerMessage`.
+- Sticker: `image/webp`, animated; canvas dan ukuran bervariasi per capture.
+- Audio: `audio/ogg; codecs=opus`; media key 32 byte.
+- Download terpisah berhasil untuk audio dan sticker; bukan satu video.
+- HKDF terkonfirmasi:
+  - audio → **Audio keys**; kandidat `audio` dan `ptt` valid.
+  - sticker → **Image keys**; kandidat `sticker` dan `image` valid.
+- `ffprobe` audio: **OK** untuk semua capture.
+- `STANZA_NOT_CAPTURED`: `socket.log` tidak memuat stanza `message`; atribut stanza masih perlu capture terpisah untuk 1b.
+- Tidak ada send/download di repo; capture hanya verifikasi payload.
+
+### Tabel per capture
+
+| Capture | Proto `seconds` | ffprobe audio | WebP animation | Canvas | Sticker bytes | Audio bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| `1796485359685-714ab844deeb` | 10 | 9.835042 s | 9.833 s (118 frame) | 480×480 | 789902 | 68064 |
+| `1796485374391-7da392938b91` | 10 | 9.619500 s | 9.613 s (143 frame) | 240×240 | 277952 | 115993 |
+| `1796485375811-adec3b9bb919` | 3 | 2.694521 s | 2.700 s (81 frame) | 400×400 | 459794 | 13549 |
+| `1796485378442-4445806bc47a` | 1 | 9.179792 s | 9.134 s (137 frame) | 512×512 | 479046 | 92407 |
+| `1796485379460-9471b9dafc18` | 15 | 15.006500 s | 15.000 s (225 frame) | 208×208 | 472118 | 126133 |
+
+Catatan penting:
+
+- Pada capture `1796485378442-4445806bc47a`, `AudioMessage.seconds = 1`, tetapi audio aktual **9.179792 s** dan animasi WebP **9.134 s**. Jadi `AudioMessage.seconds` tidak selalu akurat.
+- Durasi animasi WebP dan audio aktual saling cocok (selisih 0.002–0.046 s).
+- `StickerMessage.isAnimated = true` pada semua capture. Satu capture (`1796485378442-4445806bc47a`) memiliki `isAiSticker = true`; satu capture lain memiliki `emojis = 🔊`.
+- Sticker dan audio dapat didownload terpisah dengan kandidat HKDF yang sesuai; ini menguatkan bahwa payload membawa dua media, bukan satu video.
+
+Status capture: **schema VERIFIED; wire capture VERIFIED; stanza attributes NOT CAPTURED; send/download NOT IMPLEMENTED.**
+
+## 1b-receive — normalisasi sound sticker
+
+Sebelum patch:
+
+- `normalizeMessageContent(raw)` mengembalikan wrapper `audioStickerMessage`.
+- `downloadMediaMessage` menolak wrapper tersebut dengan Boom: `"audioStickerMessage" message is not a media message`.
+
+Setelah patch:
+
+- `normalizeMessageContent` dan `extractMessageContent` mengembalikan `stickerMessage`.
+- Audio tetap tersedia di `stickerMessage.audioMessage`.
+- `getMediaType` memetakan `audioStickerMessage` ke `sticker` untuk jalur stanza/receipt.
+- `audioStickerPackMessage` sengaja tidak ikut di-unwrap.
+
+Verifikasi:
+
+- Fixture sintetis: normalize → `stickerMessage`, audio nested, `extractMessageContent` → `stickerMessage`, `isRealMessage` bernilai true.
+- Capture `1796485379460-9471b9dafc18`:
+  - raw `getContentType` = `audioStickerMessage`;
+  - normalized dan extract = `stickerMessage`;
+  - `stickerMessage.audioMessage` ada dengan mimetype `audio/ogg; codecs=opus`;
+  - `isRealMessage` = true.
+- Verifikasi memakai fixture dan payload capture, bukan live reconnect.
+
+Download:
+
+- Sticker mengikuti jalur `downloadMediaMessage` standar setelah normalisasi.
+- Audio harus diambil dari `stickerMessage.audioMessage` dan memakai **HKDF Audio**, bukan HKDF sticker.
+- Download jaringan ulang: **NOT RUN**.
+
+Referensi upstream:
+
+- Normalisasi receive mengikuti Baileys 7.2.1 PR #3064.
+- API send `{ sticker, sound }` dari master commit `727dfa9` (12 Des 2026) **belum diimplementasikan** dan belum masuk rilis 7.2.1.
+
+Catatan capture tambahan:
+
+- 5 capture; semua memiliki `messageContextInfo.messageSecret` 32 byte.
+- `StickerMessage.width/height` 64×64 di 3 capture dan kosong di 2 capture; canvas asli 208–512.
+- `waveform` hanya ada di 2 capture, sepanjang **64 byte biner** (88 karakter base64); tidak konsisten.
+- Recipient/client gating belum diverifikasi.
+
+Status 1b-receive: normalization IMPLEMENTED; synthetic test + capture
+payload VERIFIED; getMediaType static review only; live reconnect NOT RUN;
+network download NOT RUN; send NOT IMPLEMENTED.
