@@ -1,9 +1,21 @@
-# StickerAudio Wire Fixture & WAProto Verification
+# StickerAudio Wire and Implementation Verification
 
-Status: **research only** — tidak ada source, test, `WAProto`, package, workflow, atau dokumentasi lain yang diubah.
-Tanggal riset: 2026-12-04. Branch: `master`. HEAD: `0288579`.
+Status: **implemented and unit-tested; DM Ogg/M4A payload and download live-verified; experimental**.
+Last updated: **2026-12-13**.
 
-## 1. Status riset dan ringkasan verdict
+Sections 1–10 and Capture 1a below preserve the **historical research snapshot** from 2026-12-04/05. Their implementation recommendations and “not implemented/not run” statements describe that earlier point in time and are superseded by the current live verification and status matrix near the end of this document. Capture facts remain historical evidence.
+
+## Current summary
+
+- Receive normalization and `{ sticker, sound }` send support are implemented and unit-tested.
+- Live DM sends using Ogg Opus and MP4/M4A both produced the `audioStickerMessage` wrapper; separate sticker/audio downloads matched their source SHA-256 and lengths.
+- Ogg playback was reported by the recipient as audible after tapping the audio button. **M4A playback is pending recipient confirmation.**
+- The active default WhatsApp Web version is `[2,3000,1058448691]`. The previous default `[2,3000,1043857760]` was rejected with `405` at `lla`; the new default connected and was used for the M4A live send.
+- Treat send support as **experimental**. Group behavior, pack messages, complete stanza attributes, and receipt capture remain unverified or partial.
+
+## Historical research snapshot — 2026-12-04
+
+### 1. Status riset dan ringkasan verdict (historical)
 
 Riset ini memverifikasi klaim `StickerAudio` terhadap WhatsApp Web bundle terbaru dan schema hasil extractor resmi repo.
 
@@ -15,10 +27,10 @@ Ringkasan:
 - Field-field tersebut **belum ada** di `WAProto/WAProto.proto` repo (versi `2.3000.1029496320`).
 - Bundle WhatsApp Web terbaru memetakan `audioStickerMessage` ke `EncMediaType.Sticker` dan `audioStickerPackMessage` ke `EncMediaType.StickerPack`.
 - Bundle juga mem-parse `StickerMessage.audioMessage` sebagai `stickerAudio`, dengan validasi mimetype audio, media key 32 byte, direct path, dan ukuran > 0.
-- **Wire capture asli belum tersedia.** Bentuk payload final, media key domain, dan atribut stanza belum dapat dinyatakan VERIFIED.
-- Verdict: **Batch 0 (schema + read/forward plumbing) layak dilanjutkan secara terbatas. Batch 1a (send/download) belum layak sampai capture tersedia.**
+- Pada tanggal riset ini, **wire capture belum tersedia** dan kesimpulan saat itu menyatakan payload/media-key/stanza belum terverifikasi. Capture dan live send berikutnya dicatat pada bagian yang lebih baru.
+- Verdict historis saat itu: **Batch 0 (schema + read/forward plumbing) layak dilanjutkan secara terbatas. Batch 1a (send/download) belum layak sampai capture tersedia.** Ini bukan status implementasi saat ini.
 
-## 2. Fakta schema saat ini
+## 2. Fakta schema pada snapshot 2026-12-04 (historical)
 
 Sumber: `WAProto/WAProto.proto` repo (header `WhatsApp Version: 2.3000.1029496320`).
 
@@ -49,7 +61,7 @@ Hasil:
 | Item | Nilai |
 |---|---|
 | WhatsApp Web version | `2.3000.1057286283` |
-| Source JS | `https://static.whatsapp.net/rsrc.php/v4/yk/r/ouYsa_ms9Kg.js` |
+| Source JS | WhatsApp Web bundle (source URL omitted) |
 | Waktu ekstraksi | 2026-12-04 12:44:17 +07:00 |
 | SHA-256 hasil | `607e6117d201bf15b297e2805b3fbbcd2d4520f5f475feafcb72d3c0d8ded523` |
 | Ukuran file | 238.191 byte |
@@ -75,7 +87,7 @@ AudioMessage.caption = 24
 
 `AudioMessage.mediaKeyDomain = 23` dan `StickerMessage.mediaKeyDomain = 23` yang ada di repo **tidak muncul** pada hasil extractor ini. Jangan menyimpulkan field itu dihapus permanen; ini adalah schema drift yang perlu diverifikasi ulang saat upgrade.
 
-## 4. Tabel bukti wire
+## 4. Tabel bukti wire (historical, before live capture)
 
 | Fakta | Status | Sumber |
 |---|---|---|
@@ -88,16 +100,16 @@ AudioMessage.caption = 24
 | Bundle mem-parse `StickerMessage.audioMessage` sebagai `stickerAudio` | **VERIFIED (bundle code)** | `WAWebStickersParseStickerAudio` call site |
 | Mimetype audio yang divalidasi | **VERIFIED (bundle code)** — `audio/ogg; codecs=opus`, `audio/mp4`, `audio/m4a`, `audio/x-m4a` | Bundle validation set |
 | Panjang media key | **VERIFIED (bundle code)** — 32 byte | Bundle validation |
-| Payload pasti `audioStickerMessage.message.stickerMessage.audioMessage` | **UNVERIFIED** — inferred dari wrapper + parser, bukan capture | Schema + bundle call site |
+| Payload pasti `audioStickerMessage.message.stickerMessage.audioMessage` | **UNVERIFIED pada 2026-12-04** — inferensi sebelum capture; kemudian dikonfirmasi oleh Capture 1a dan live DM di bawah | Schema + bundle call site saat riset |
 | Media key domain untuk audio di dalam sticker | **NOT RUN** — tidak ada capture dan schema drift | — |
-| Atribut stanza `mediatype`/`type` untuk payload ini | **UNVERIFIED** — bundle hanya memberi mapping EncMediaType | Bundle code |
+| Atribut stanza `mediatype`/`type` untuk payload ini | **UNVERIFIED pada snapshot ini** — bukti live selanjutnya masih parsial; lihat Live DM verification | Bundle code |
 | `audioStickerPackMessage` wire detail | **NOT RUN** — di luar Batch 1 | — |
 
-**Wire capture asli belum tersedia.** Kalimat resmi:
+**Pada snapshot 2026-12-04, wire capture belum tersedia.** Kalimat resmi saat itu:
 
 > **NOT RUN: capture sound sticker belum tersedia.**
 
-## 5. Bentuk wire yang terverifikasi, atau NOT RUN
+## 5. Bentuk wire yang terverifikasi, atau NOT RUN (historical, before live capture)
 
 Yang terverifikasi dari schema:
 
@@ -133,7 +145,9 @@ Alasan inferensi:
 
 Ini **bukan** bukti capture. Jangan mengimplementasikan send berdasarkan bentuk ini tanpa capture.
 
-## 6. Implikasi send/receive/forward/download
+## 6. Implikasi send/receive/forward/download (historical, before implementation)
+
+Analisis berikut merekam keadaan sebelum implementasi receive/send; jangan gunakan pernyataan kala itu sebagai status repo saat ini.
 
 ### Send
 
@@ -182,7 +196,7 @@ Ini **bukan** bukti capture. Jangan mengimplementasikan send berdasarkan bentuk 
 
 `src/Utils/messaging/message-builder.ts` hanya menerapkan `viewOnce` untuk image/video. Tidak ada builder audio sticker. Ini bukan blocker Batch 0, tetapi perlu diputuskan sebelum Batch 1a.
 
-## 7. Usulan delta minimal Batch 0 — jangan diterapkan
+## 7. Usulan delta minimal Batch 0 — historical; sudah superseded
 
 Batch 0 sebaiknya dibatasi pada schema dan read/forward plumbing, tanpa send:
 
@@ -200,7 +214,7 @@ Batch 0 sebaiknya dibatasi pada schema dan read/forward plumbing, tanpa send:
    - forward mempertahankan wrapper dan metadata.
 6. Jangan menambahkan send/download sebelum capture.
 
-## 8. Rencana fixture dan test — jangan dibuat
+## 8. Rencana fixture dan test — historical; sebagian telah diterapkan
 
 Fixture yang dibutuhkan setelah capture tersedia:
 
@@ -219,7 +233,7 @@ Test yang perlu ditambah nanti:
 - Negative: audio tanpa `mediaKey`, media key bukan 32 byte, mimetype tidak didukung, size 0, directPath hilang.
 - Stanza `mediatype` yang benar untuk wrapper.
 
-## 9. Risiko dan open questions
+## 9. Risiko dan open questions pada 2026-12-04 (historical)
 
 - Apakah `audioStickerMessage.message` selalu berisi `stickerMessage`, atau bisa berisi bentuk lain?
 - Apakah audio memakai HKDF `Audio` atau `Image` (sticker)?
@@ -230,7 +244,7 @@ Test yang perlu ditambah nanti:
 - Apakah feature ini hanya consumption (receive) dan belum ada send path di WhatsApp Web?
 - Apakah server menerima upload audio terpisah atau memerlukan media key yang sama dengan sticker?
 
-## 10. Rekomendasi
+## 10. Rekomendasi historis
 
 **Lanjut Batch 0 secara terbatas** untuk schema + decode/read/forward plumbing, karena field dan nomor sudah terverifikasi dari extractor dan bundle terbaru.
 
@@ -242,9 +256,9 @@ Test yang perlu ditambah nanti:
 - cara upload audio dan sticker,
 - perilaku download.
 
-Status akhir: **schema VERIFIED; wire capture NOT RUN; send implementation NOT READY.**
+Status pada tanggal snapshot: **schema VERIFIED; wire capture NOT RUN; send implementation NOT READY.** Status terkini ada di bagian akhir dokumen ini.
 
-## Capture 1a — real sound sticker
+## Capture 1a — real sound sticker (historical capture, 2026-12-05)
 
 Tanggal capture: **2026-12-05** (mtime `raw.bin`: UTC 15:42:39–15:42:59; lokal WIB 22:42:39–22:42:59).
 
@@ -278,7 +292,7 @@ Catatan penting:
 - `StickerMessage.isAnimated = true` pada semua capture. Satu capture (`1796485378442-4445806bc47a`) memiliki `isAiSticker = true`; satu capture lain memiliki `emojis = 🔊`.
 - Sticker dan audio dapat didownload terpisah dengan kandidat HKDF yang sesuai; ini menguatkan bahwa payload membawa dua media, bukan satu video.
 
-Status capture: **schema VERIFIED; wire capture VERIFIED; stanza attributes NOT CAPTURED; send/download NOT IMPLEMENTED.**
+Status pada waktu capture: **schema VERIFIED; wire capture VERIFIED; stanza attributes NOT CAPTURED; send/download belum diimplementasikan saat itu.** Live send/download kemudian diverifikasi terpisah.
 
 ## 1b-receive — normalisasi sound sticker
 
@@ -322,9 +336,9 @@ Catatan capture tambahan:
 - `waveform` hanya ada di 2 capture, sepanjang **64 byte biner** (88 karakter base64); tidak konsisten.
 - Recipient/client gating belum diverifikasi.
 
-Status 1b-receive: normalization IMPLEMENTED; synthetic test + capture
+Status pada waktu implementasi 1b-receive: normalization IMPLEMENTED; synthetic test + capture
 payload VERIFIED; getMediaType static review only; live reconnect NOT RUN;
-network download NOT RUN; send NOT IMPLEMENTED.
+network download NOT RUN. Klaim lama “send NOT IMPLEMENTED” telah superseded: lihat Live DM verification.
 
 ## 1b-send-core — sticker dengan sound
 
@@ -336,11 +350,58 @@ network download NOT RUN; send NOT IMPLEMENTED.
 - Quote sound sticker membuang audio dari sticker yang di-quote; object asli tidak diubah.
 - Forward ke status/channel membuang audio; forward ke chat/grup tetap membawa wrapper dan audio.
 - `isAnimated` dideteksi otomatis dari header WebP (VP8X animation flag) untuk Buffer, stream, dan file, termasuk stream/file ke channel/newsletter.
-- Unit test only; live send, playback, dan stanza attributes: **NOT RUN**.
+- Pada saat core implementation dibuat: unit-test only; live send/playback/stanza attributes belum dijalankan. Status live terkini dicatat pada bagian akhir.
 - Referensi master `727dfa9` (belum masuk rilis 7.2.1); perlakukan fitur ini sebagai **experimental**.
 - Kombinasi view-once, edit, dan `albumParentKey` belum diuji dan belum dijamin menghasilkan wrapper yang sama.
 - Gating channel/status/bot berlaku pada jalur `sendMessage`/`generateWAMessageContent`; `relayMessage` langsung tidak melewati gating tersebut.
 
-Status 1b-send-core: IMPLEMENTED; unit tests VERIFIED; channel stream/file
-auto-isAnimated VERIFIED by unit test; live send NOT RUN; stanza attributes
-NOT CAPTURED; playback NOT VERIFIED.
+Status pada saat core implementation dibuat: IMPLEMENTED; unit tests VERIFIED; channel stream/file
+auto-isAnimated VERIFIED by unit test. Klaim lama “live send NOT RUN” dan “playback NOT VERIFIED” telah superseded oleh Live DM verification; keterbatasan stanza dan playback M4A tetap dicatat di sana.
+
+## Live DM verification — 2026-12-13
+
+Hanya DM test yang digunakan; group, status, dan channel tidak diuji live. Nilai di bawah berasal dari ringkasan live run yang disanitasi.
+
+### Ogg Opus
+
+- Payload: `audioStickerMessage.message.stickerMessage.audioMessage`; `isAnimated = true`.
+- Audio mimetype: `audio/ogg; codecs=opus`; `seconds = 3`.
+- Media key sticker/audio: **32/32 byte**, berbeda.
+- `messageContextInfo` tersedia.
+- Download sticker dan audio berhasil; SHA-256 serta panjang masing-masing cocok dengan sumber.
+- Playback: **user-reported OK** — penerima mengonfirmasi audio terdengar setelah menekan tombol audio.
+- Receipt: `RECEIPT_NOT_RECEIVED` dalam jendela harness. Ini bukan bukti pengiriman gagal; playback telah dilaporkan terpisah.
+
+### MP4/M4A
+
+- Sumber terkonversi: AAC, durasi **2.688 s**, ukuran **23,231 byte**, header MP4 `ftyp`.
+- Default version `[2,3000,1058448691]`; `CONNECTION_OPEN`.
+- Payload: `audioStickerMessage.message.stickerMessage.audioMessage`; `isAnimated = true`.
+- Audio mimetype: `audio/mp4`; `seconds = 3` (dibulatkan ke atas dari durasi audio).
+- Media key sticker/audio: **32/32 byte**, berbeda; `messageContextInfo` tersedia.
+- Download sticker dan audio berhasil; SHA-256 serta panjang masing-masing cocok dengan sumber.
+- Harness mencatat satu pemanggilan `sendMessage`. Tidak ada pengiriman ulang manual.
+- Playback: **M4A_PLAYBACK_PENDING** — belum ada konfirmasi penerima.
+- Receipt: `RECEIPT_NOT_RECEIVED` dalam jendela 90 detik. Ini bukan bukti pengiriman gagal.
+
+### Versi default dan batas bukti stanza
+
+- Default lama `[2,3000,1043857760]`: koneksi ditolak `405`, `location=lla`.
+- Default baru `[2,3000,1058448691]`: connect-only berhasil (`PROBE_OPEN`); versi yang sama juga dipakai pada live send M4A di atas. Live send Ogg sebelumnya juga memakai versi fetched `[2,3000,1058448691]`.
+- **Stanza: `STANZA_NOT_CAPTURED` (parsial).** Instrumentasi pada run Ogg melihat `type=media`, tetapi tidak menangkap seluruh stanza/atribut secara lengkap. Instrumentasi yang sama juga melihat lima stanza `type=text`; hubungannya tidak cukup untuk menyimpulkan seluruh traffic.
+- Harness M4A tidak menangkap stanza. Satu pemanggilan API send bukan bukti bahwa tidak ada aktivitas retry/resend di tingkat protokol; jangan membuat klaim absolut tersebut.
+
+## Status matrix terkini
+
+| Jalur | Status |
+|---|---|
+| DM Ogg Opus | Payload dan download **VERIFIED**; playback **user-reported OK** |
+| DM MP4/M4A | Payload dan download **VERIFIED**; playback **PENDING** |
+| Group | **NOT RUN** |
+| Status/channel/bot | Send sound sticker **intentionally rejected** oleh gating; live test tidak dijalankan |
+| `audioStickerPackMessage` | **NOT RUN / deferred** |
+| Receipt event | **PARTIAL** — tidak tertangkap di dua live run; bukan bukti gagal |
+| Stanza attributes | **PARTIAL** — hanya `type=media` terlihat pada instrumentasi Ogg; stanza lengkap tidak ditangkap; lima `type=text` juga terlihat |
+| Default WhatsApp Web version | Versi `1058448691` connect dan dipakai live; versi lama `1043857760` ditolak `405` |
+
+Batasan tambahan: kombinasi `viewOnce`, edit, dan `albumParentKey` dengan sound sticker belum diuji. Direct `relayMessage` tidak melewati gating `sendMessage`/`generateWAMessageContent` yang menolak status/channel/bot; jangan anggap kombinasi tersebut atau pengiriman langsung sudah aman/live-verified. Fitur send tetap **experimental**.
