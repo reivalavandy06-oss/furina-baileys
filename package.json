@@ -84,7 +84,7 @@
     "pino": "^10.4.0",
     "protobufjs": "^7.6.6",
     "whatsapp-rust-bridge": "0.5.5",
-    "ws": "^8.22.0"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",
