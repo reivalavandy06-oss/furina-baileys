@@ -38,11 +38,14 @@ import {
 	getAudioDuration,
 	getAudioWaveform,
 	getRawMediaUploadData,
+	isAnimatedWebp,
+	isAnimatedWebpFile,
 	type MediaDownloadOptions
 } from './messages-media'
 import { shouldIncludeReportingToken } from './reporting-utils'
 import { applyAiMetadata } from './ai-metadata'
 import { getMediaPreparer } from './messaging/media-seam'
+import { canCarryStickerSound, readStickerSound, wrapSoundSticker } from './sticker-sound'
 
 type ExtractByKey<T, K extends PropertyKey> = T extends Record<K, any> ? T : never
 type RequireKey<T, K extends keyof T> = T & {
@@ -67,6 +70,7 @@ type MediaUploadData = {
 	height?: number
 	waveform?: Uint8Array
 	backgroundArgb?: number
+	isAnimated?: boolean
 }
 
 const MIMETYPE_MAP: { [T in MediaType]?: string } = {
@@ -177,6 +181,12 @@ export const prepareWAMessageMedia = async (
 		}
 	}
 
+	let requiresAnimationDetection = mediaType === 'sticker' && typeof uploadData.isAnimated === 'undefined'
+	if (requiresAnimationDetection && Buffer.isBuffer(uploadData.media)) {
+		uploadData.isAnimated = isAnimatedWebp(uploadData.media)
+		requiresAnimationDetection = false
+	}
+
 	const isNewsletter = !!options.jid && isJidNewsletter(options.jid)
 	if (isNewsletter) {
 		logger?.info({ key: cacheableKey }, 'Preparing raw media for newsletter')
@@ -185,6 +195,15 @@ export const prepareWAMessageMedia = async (
 			options.mediaTypeOverride || mediaType,
 			logger
 		)
+
+		if (requiresAnimationDetection) {
+			try {
+				uploadData.isAnimated = await isAnimatedWebpFile(filePath)
+				logger?.debug({ isAnimated: uploadData.isAnimated }, 'detected sticker animation')
+			} catch (error) {
+				logger?.warn({ err: error }, 'failed to detect sticker animation')
+			}
+		}
 
 		const fileSha256B64 = fileSha256.toString('base64')
 		const { mediaUrl, directPath } = await options.upload(filePath, {
@@ -234,7 +253,8 @@ export const prepareWAMessageMedia = async (
 	const requiresWaveformProcessing =
 		mediaType === 'audio' && uploadData.ptt === true && typeof uploadData.waveform === 'undefined'
 	const requiresAudioBackground = options.backgroundColor && mediaType === 'audio' && uploadData.ptt === true
-	const requiresOriginalForSomeProcessing = requiresDurationComputation || requiresThumbnailComputation
+	const requiresOriginalForSomeProcessing =
+		requiresDurationComputation || requiresThumbnailComputation || requiresAnimationDetection
 	const { mediaKey, encFilePath, originalFilePath, fileEncSha256, fileSha256, fileLength } = await encryptedStream(
 		uploadData.media,
 		options.mediaTypeOverride || mediaType,
@@ -287,6 +307,11 @@ export const prepareWAMessageMedia = async (
 				if (requiresAudioBackground) {
 					uploadData.backgroundArgb = await assertColor(options.backgroundColor)
 					logger?.debug('computed backgroundColor audio status')
+				}
+
+				if (requiresAnimationDetection) {
+					uploadData.isAnimated = await isAnimatedWebpFile(originalFilePath!)
+					logger?.debug({ isAnimated: uploadData.isAnimated }, 'detected sticker animation')
 				}
 			} catch (error) {
 				logger?.warn({ trace: (error as any).stack }, 'failed to obtain extra info')
@@ -616,6 +641,19 @@ export const generateWAMessageContent = async (
 				initiatedByMe: true
 			}
 		}
+	} else if (hasNonNullishProperty(message, 'sticker') && message.sound) {
+		const { sound, ...sticker } = message
+		if (!canCarryStickerSound(options.jid)) {
+			throw new Boom('Stickers with sound cannot be sent to channels, statuses or bots', { statusCode: 400 })
+		}
+
+		const { audio, ...soundInfo } = await readStickerSound(sound, options.options)
+		const [prepared, { audioMessage }] = await Promise.all([
+			prepareWAMessageMedia(sticker, options),
+			prepareWAMessageMedia({ audio, ...soundInfo }, options)
+		])
+		prepared.stickerMessage!.audioMessage = audioMessage
+		m = prepared
 	} else {
 		m = await prepareWAMessageMedia(message, options)
 	}
@@ -668,6 +706,13 @@ export const generateWAMessageContent = async (
 		}
 	}
 
+	if (m.stickerMessage?.audioMessage && !canCarryStickerSound(options.jid)) {
+		// only a forward gets here; WA Web forwards the sticker without its sound
+		delete m.stickerMessage.audioMessage
+	}
+
+	m = wrapSoundSticker(m)
+
 	if (hasOptionalProperty(message, 'albumParentKey') && !!message.albumParentKey) {
 		m.messageContextInfo = {
 			...m.messageContextInfo,
@@ -717,6 +762,11 @@ export const generateWAMessageFromContent = (
 		const quotedContent = quotedMsg[msgType]
 		if (typeof quotedContent === 'object' && quotedContent && 'contextInfo' in quotedContent) {
 			delete quotedContent.contextInfo
+		}
+
+		// WA Web quotes a sound sticker without its sound (WAWebStickersGenerateStickerMessageProto)
+		if (quotedMsg.stickerMessage?.audioMessage) {
+			quotedMsg.stickerMessage = { ...quotedMsg.stickerMessage, audioMessage: undefined }
 		}
 
 		const contextInfo: proto.IContextInfo =

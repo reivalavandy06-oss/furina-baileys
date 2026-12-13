@@ -325,3 +325,22 @@ Catatan capture tambahan:
 Status 1b-receive: normalization IMPLEMENTED; synthetic test + capture
 payload VERIFIED; getMediaType static review only; live reconnect NOT RUN;
 network download NOT RUN; send NOT IMPLEMENTED.
+
+## 1b-send-core — sticker dengan sound
+
+- API pengiriman: `{ sticker, sound }`.
+- Sticker di-upload dengan **Image HKDF**; audio di-upload dengan **Audio HKDF**.
+- Hasil dibungkus menjadi `audioStickerMessage.message.stickerMessage.audioMessage`.
+- Batas sound: maksimal **1 MB** dan **30 detik**; format **Ogg Opus** atau **MP4/M4A**.
+- Channel, status, dan bot ditolak sebelum upload.
+- Quote sound sticker membuang audio dari sticker yang di-quote; object asli tidak diubah.
+- Forward ke status/channel membuang audio; forward ke chat/grup tetap membawa wrapper dan audio.
+- `isAnimated` dideteksi otomatis dari header WebP (VP8X animation flag) untuk Buffer, stream, dan file, termasuk stream/file ke channel/newsletter.
+- Unit test only; live send, playback, dan stanza attributes: **NOT RUN**.
+- Referensi master `727dfa9` (belum masuk rilis 7.2.1); perlakukan fitur ini sebagai **experimental**.
+- Kombinasi view-once, edit, dan `albumParentKey` belum diuji dan belum dijamin menghasilkan wrapper yang sama.
+- Gating channel/status/bot berlaku pada jalur `sendMessage`/`generateWAMessageContent`; `relayMessage` langsung tidak melewati gating tersebut.
+
+Status 1b-send-core: IMPLEMENTED; unit tests VERIFIED; channel stream/file
+auto-isAnimated VERIFIED by unit test; live send NOT RUN; stanza attributes
+NOT CAPTURED; playback NOT VERIFIED.
