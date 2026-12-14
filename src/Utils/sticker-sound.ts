@@ -13,14 +13,16 @@ const MAX_STICKER_SOUND_SECONDS = 30
 export const canCarryStickerSound = (jid: string | undefined) =>
 	!jid || !(isJidNewsletter(jid) || isJidStatusBroadcast(jid) || isJidBot(jid) || isJidMetaAI(jid))
 
-/** WA Web plays Opus in Ogg and MP4/M4A only; it drops every other format */
+/** WA Web plays Opus in Ogg; MP4/M4A containers are rejected here because playback failed on the verified target client */
 const detectSoundMimetype = (sound: Buffer) => {
 	if (sound.toString('latin1', 0, 4) === 'OggS' && sound.subarray(0, 512).includes('OpusHead')) {
 		return 'audio/ogg; codecs=opus'
 	}
 
 	if (sound.toString('latin1', 4, 8) === 'ftyp') {
-		return 'audio/mp4'
+		// MP4/M4A audio uploads fine, but playback failed on the verified target client ("cannot play the sticker
+		// sound") for both AAC-in-MP4 and Opus-in-MP4, so it is rejected instead of silently failing to play
+		throw new Boom('Sticker sound must be Ogg Opus; MP4/M4A is not supported', { statusCode: 400 })
 	}
 }
 
@@ -42,7 +44,7 @@ export const readStickerSound = async (sound: WAMediaUpload, opts?: RequestInit)
 	const audio = Buffer.concat(chunks)
 	const mimetype = detectSoundMimetype(audio)
 	if (!mimetype) {
-		throw new Boom('Sticker sound must be Ogg Opus or MP4/M4A audio', { statusCode: 400 })
+		throw new Boom('Sticker sound must be Ogg Opus audio', { statusCode: 400 })
 	}
 
 	let duration: number | undefined

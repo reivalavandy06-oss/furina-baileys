@@ -31,6 +31,15 @@ const webp = Buffer.from('RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\x10\x07\x10
 
 const opus = (seconds: number) => oggFile(opusHead(0), 48000 * seconds)
 
+/** an MP4/M4A file begins with `size` + `ftyp` + brand, like the AAC-M4A and Opus-in-MP4 that failed playback */
+const mp4 = (brand: string) => {
+	const header = Buffer.alloc(4 + 4 + brand.length)
+	header.writeUInt32BE(header.length, 0)
+	header.write('ftyp', 4, 'latin1')
+	header.write(brand, 8, 'latin1')
+	return header
+}
+
 describe('sending a sticker with sound', () => {
 	const jid = '123@g.us'
 	const upload = jest.fn(async (_: unknown, { mediaType }: { mediaType: string }) => ({
@@ -81,9 +90,17 @@ describe('sending a sticker with sound', () => {
 		['another format', Buffer.from('ID3 not a supported format'), 'must be Ogg Opus'],
 		['a sound over 30 seconds', opus(31), 'at most 30 seconds'],
 		['a file over 1 MB', Buffer.concat([opus(1), Buffer.alloc(1_000_000)]), 'larger than 1 MB'],
-		['an unreadable file', Buffer.from('\0\0\0\x08ftyp', 'latin1'), 'must be readable']
+		['an unreadable file', oggFile(opusHead(0), 0), 'must be readable']
 	])('rejects %s before uploading', async (_, sound, error) => {
 		await expect(generateWAMessageContent({ sticker: webp, sound }, options())).rejects.toThrow(error)
+		expect(upload).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		['an AAC-like MP4 sound', mp4('M4A ')],
+		['an Opus-like MP4 sound', mp4('Opus')]
+	])('rejects %s before uploading', async (_, sound) => {
+		await expect(generateWAMessageContent({ sticker: webp, sound }, options())).rejects.toThrow('must be Ogg Opus')
 		expect(upload).not.toHaveBeenCalled()
 	})
 
