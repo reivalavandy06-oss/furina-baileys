@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Sound sticker `{ sticker, sound }` sekarang hanya menerima Ogg Opus.
+  MP4/M4A ditolak dengan Boom 400 sebelum upload karena playback gagal di
+  client target, meskipun payload dan download valid. Batas 1 MB dan
+  30 detik tidak berubah.
+
 ## 1.8.0-furina-rc.3 - 2026-12-03
 
 ### Security
