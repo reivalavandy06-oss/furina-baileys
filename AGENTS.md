@@ -47,6 +47,34 @@ Rules:
 - Preserve unrelated user changes. Never reset, stash, rebase, or force-push unless explicitly authorized.
 - Do not create commits, tags, or releases unless explicitly authorized.
 
+### Impact analysis before any change
+
+Applies to code, tests, dependencies, schemas, wire formats, storage records,
+configuration, and documentation.
+
+1. Establish facts first. Read the current source, tests, logs, or primary
+   sources. Label each claim VERIFIED, INFERRED, or UNKNOWN. Never treat a
+   package name, an AI-generated summary, a comment, or another project's
+   implementation as proof.
+2. State the exact scope before editing: files, public APIs, wire fields,
+   stored records, consumers, generated artifacts, and workflows that can be
+   affected.
+3. For anything replaced or removed, document:
+   - current behavior,
+   - internal and external consumers,
+   - what changes for each consumer,
+   - compatibility with old data and already-sent/received messages,
+   - how a bad change is detected and rolled back.
+4. Prefer additive, backward-compatible changes. Treat public API, auth state,
+   Signal keys, and WhatsApp wire payloads as compatibility-sensitive.
+5. Reimplement independently. Do not copy code verbatim from another fork or
+   reference implementation, and do not add that project as a dependency or
+   required component.
+6. Verify with the narrowest relevant test first, then the broader gate.
+   Report NOT RUN honestly; never infer a pass from a partial run.
+7. Every completion report must state: what changed, what did not change,
+   impact, evidence, remaining risks, and what was NOT RUN.
+
 ## C. Repository Architecture
 
 Top-level layout:
