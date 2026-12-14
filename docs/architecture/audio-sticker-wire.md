@@ -1,6 +1,6 @@
 # StickerAudio Wire and Implementation Verification
 
-Status: **implemented and unit-tested; DM Ogg/M4A payload/download verified; group send payload/download verified; playback M4A and group pending; experimental**.
+Status: **implemented and unit-tested; DM Ogg playback VERIFIED/user-reported; DM MP4/M4A payload/download verified but playback FAILED on the target client; group send payload/download verified while group playback remains unverified; the sound sticker API accepts Ogg Opus only and rejects MP4/M4A; experimental**.
 Last updated: **2026-12-14**.
 
 Sections 1–10 and Capture 1a below preserve the **historical research snapshot** from 2026-12-04/05. Their implementation recommendations and “not implemented/not run” statements describe that earlier point in time and are superseded by the current live verification and status matrix near the end of this document. Capture facts remain historical evidence.
@@ -8,9 +8,10 @@ Sections 1–10 and Capture 1a below preserve the **historical research snapshot
 ## Current summary
 
 - Receive normalization and `{ sticker, sound }` send support are implemented and unit-tested.
-- Live DM sends using Ogg Opus and MP4/M4A both produced the `audioStickerMessage` wrapper; separate sticker/audio downloads matched their source SHA-256 and lengths.
-- A live group send on 2026-12-14 produced the same wrapper; separate sticker/audio downloads matched their source SHA-256 and lengths. Receipt was not captured and group playback is pending.
-- Ogg DM playback was reported by the recipient as audible after tapping the audio button. **M4A playback and group playback are pending recipient confirmation.**
+- Live DM sends using Ogg Opus and MP4/M4A both produced the `audioStickerMessage` wrapper; separate sticker/audio downloads matched their source SHA-256 and lengths. Ogg playback was user-reported OK, while MP4/M4A playback failed on the verified target client (see Live DM verification), so the API now rejects MP4/M4A.
+- A live group send on 2026-12-14 produced the same wrapper; separate sticker/audio downloads matched their source SHA-256 and lengths. Receipt was not captured and group playback is pending; the test window overlapped a Meta/WhatsApp outage, so recipient playback confirmation was not obtained.
+- Ogg DM playback was reported by the recipient as audible after tapping the audio button. **MP4/M4A playback failed on the verified target client ("Tidak bisa memutar suara stiker"), and group playback remains unverified.**
+- The sound sticker API accepts **Ogg Opus only**; MP4/M4A input is rejected with Boom 400 before any upload. This reflects playback failure on one verified target client, not a claim that every client rejects MP4/M4A.
 - The active default WhatsApp Web version is `[2,3000,1058448691]`. The previous default `[2,3000,1043857760]` was rejected with `405` at `lla`; the new default connected and was used for the M4A and group live sends.
 - Treat send support as **experimental**. Group playback, pack messages, complete stanza attributes, and receipt capture remain unverified or partial. Group send payload/download verification is not proof of delivery or playback.
 
@@ -346,7 +347,7 @@ network download NOT RUN. Klaim lama “send NOT IMPLEMENTED” telah superseded
 - API pengiriman: `{ sticker, sound }`.
 - Sticker di-upload dengan **Image HKDF**; audio di-upload dengan **Audio HKDF**.
 - Hasil dibungkus menjadi `audioStickerMessage.message.stickerMessage.audioMessage`.
-- Batas sound: maksimal **1 MB** dan **30 detik**; format **Ogg Opus** atau **MP4/M4A**.
+- Batas sound: maksimal **1 MB** dan **30 detik**; format **Ogg Opus** saja — MP4/M4A ditolak (pembaruan 2026-12-14: playback MP4/M4A gagal pada client target yang diverifikasi).
 - Channel, status, dan bot ditolak sebelum upload.
 - Quote sound sticker membuang audio dari sticker yang di-quote; object asli tidak diubah.
 - Forward ke status/channel membuang audio; forward ke chat/grup tetap membawa wrapper dan audio.
@@ -361,7 +362,7 @@ auto-isAnimated VERIFIED by unit test. Klaim lama “live send NOT RUN” dan �
 
 ## Live DM verification — 2026-12-13
 
-Pada 2026-12-13, hanya DM test yang digunakan; group, status, dan channel belum diuji live saat itu. Group diuji live pada 2026-12-14 (lihat bagian berikut). Nilai di bawah berasal dari ringkasan live run yang disanitasi.
+Pada 2026-12-13, hanya DM test yang digunakan; group, status, dan channel belum diuji live saat itu. Group diuji live pada 2026-12-14 (lihat bagian berikut). Nilai di bawah berasal dari ringkasan live run yang disanitasi. Konfirmasi playback penerima untuk Ogg dan MP4/M4A tiba pada 2026-12-13–14; lihat juga "MP4/M4A playback confirmation — 2026-12-14".
 
 ### Ogg Opus
 
@@ -370,7 +371,7 @@ Pada 2026-12-13, hanya DM test yang digunakan; group, status, dan channel belum 
 - Media key sticker/audio: **32/32 byte**, berbeda.
 - `messageContextInfo` tersedia.
 - Download sticker dan audio berhasil; SHA-256 serta panjang masing-masing cocok dengan sumber.
-- Playback: **user-reported OK** — penerima mengonfirmasi audio terdengar setelah menekan tombol audio.
+- Playback: **VERIFIED / user-reported OK** — ikon speaker **tanpa garis miring** dan audio terdengar setelah tombol audio ditekan.
 - Receipt: `RECEIPT_NOT_RECEIVED` dalam jendela harness. Ini bukan bukti pengiriman gagal; playback telah dilaporkan terpisah.
 
 ### MP4/M4A
@@ -382,8 +383,23 @@ Pada 2026-12-13, hanya DM test yang digunakan; group, status, dan channel belum 
 - Media key sticker/audio: **32/32 byte**, berbeda; `messageContextInfo` tersedia.
 - Download sticker dan audio berhasil; SHA-256 serta panjang masing-masing cocok dengan sumber.
 - Harness memiliki satu call site `sendMessage` dan marker `wx` mencegah run ulang; `SEND_MESSAGE_CALLS 1` adalah log harness, bukan penghitung instrumentasi independen.
-- Playback: **M4A_PLAYBACK_PENDING** — belum ada konfirmasi penerima.
+- Playback: pada 2026-12-13 masih **M4A_PLAYBACK_PENDING**; konfirmasi penerima pada 2026-12-14 menunjukkan playback **GAGAL** — lihat "MP4/M4A playback confirmation — 2026-12-14" di bawah.
 - Receipt: `RECEIPT_NOT_RECEIVED` dalam jendela 90 detik. Ini bukan bukti pengiriman gagal.
+
+### MP4/M4A playback confirmation — 2026-12-14
+
+Dua run MP4/M4A dikonfirmasi penerima; keduanya **gagal diputar** di target client:
+
+- **AAC-in-M4A** (`audio/mp4`): penerima melihat ikon speaker bergaris miring dan error **"Tidak bisa memutar suara stiker"** saat tombol audio ditekan. Payload/download run ini VERIFIED (wrapper, media key 32/32, `messageContextInfo`, SHA-256 dan length cocok).
+- **Opus-in-MP4** (`audio/mp4`): kegagalan identik dengan error yang sama; ikut bergaris miring. Mengganti codec AAC menjadi Opus di dalam container MP4 **tidak** memperbaiki playback.
+- Pola dari ketiga run DM: **Ogg Opus bisa diputar**, sedangkan **AAC-in-MP4 dan Opus-in-MP4 gagal**. Karena codec-nya sudah dibuktikan bukan penyebab tunggal, container MP4/M4A adalah kandidat penyebab utama pada client target ini.
+- Batas bukti: ini hasil pada **satu client/device target**, bukan klaim bahwa semua client menolak MP4/M4A. Stanza lengkap run MP4 tetap tidak tertangkap dan feature gating client-server belum sepenuhnya tereliminasi.
+
+### Konsekuensi API — MP4/M4A ditolak
+
+- Sejak 2026-12-14, API sound sticker hanya menerima **Ogg Opus**. Input MP4/M4A (terdeteksi dari header `ftyp` di byte 4–8) ditolak **sebelum upload** dengan Boom status 400: `Sticker sound must be Ogg Opus; MP4/M4A is not supported`.
+- Format lain tetap ditolak dengan pesan yang jelas; batas 1 MB dan 30 detik tidak berubah; tidak ada transcoding.
+- Rationale: payload MP4/M4A diterima server dan terdownload utuh, tetapi **playback gagal di client target**; menolaknya fail-fast lebih baik daripada mengirim media yang tidak bisa diputar.
 
 ### Versi default dan batas bukti stanza
 
@@ -399,12 +415,13 @@ Test-only; tidak ada perubahan source/package.
 - Default version `[2,3000,1058448691]`; `CONNECTION_OPEN`.
 - Grup test dibuat hanya dengan target DM sebagai participant; grup tidak dihapus/di-leave.
 - Sumber Ogg Opus: capture `1796485375811-adec3b9bb919`.
+- Konteks: jendela pengujian berlangsung saat terjadi **outage Meta/WhatsApp**; konfirmasi playback penerima tidak diperoleh, sehingga playback grup tetap belum terbukti.
 - Satu send; marker `send-live-group.started` dengan flag `wx` mencegah run ulang.
 - Payload: `audioStickerMessage.message.stickerMessage.audioMessage`; `isAnimated = true`; mimetype `audio/ogg; codecs=opus`; `seconds = 3`; media key sticker/audio **32/32 byte** dan berbeda; `messageContextInfo` tersedia.
 - Download sticker dan audio berhasil; SHA-256 dan panjang masing-masing cocok dengan sumber.
 - Receipt: `RECEIPT_NOT_RECEIVED` dalam 90 detik.
 - `CONNECTION_CLOSED code=0` terjadi setelah `sock.end()`, bukan saat menunggu receipt.
-- Playback grup: **GROUP_PLAYBACK_PENDING** — belum ada konfirmasi playback; jangan mengklaim delivery/playback.
+- Playback grup: **GROUP_PLAYBACK_PENDING** — belum ada konfirmasi playback (jendela outage Meta); jangan mengklaim delivery/playback.
 - Lima baris `Decrypted message with closed session.` berasal dari libsignal; itu warning backlog session closed, bukan error, tanpa JID, dan tidak menghalangi send.
 - Tidak ada capture stanza lengkap.
 
@@ -414,12 +431,13 @@ Test-only; tidak ada perubahan source/package.
 
 | Jalur | Status |
 |---|---|
-| DM Ogg Opus | Payload dan download **VERIFIED**; playback **user-reported OK** |
-| DM MP4/M4A | Payload dan download **VERIFIED**; playback **PENDING** |
-| Group | Payload dan download **VERIFIED**; playback **PENDING** |
+| DM Ogg Opus | Payload dan download **VERIFIED**; playback **VERIFIED / user-reported OK** |
+| DM MP4/M4A | Payload dan download **VERIFIED**; playback **FAILED** pada target client; **rejected by default** (Boom 400 sebelum upload) |
+| Group | Payload dan download **VERIFIED**; playback **PENDING / belum terverifikasi** (jendela outage Meta; konfirmasi penerima tidak diperoleh) |
+| API sound sticker | Menerima **Ogg Opus** saja; MP4/M4A ditolak sebelum upload dengan Boom 400 |
 | Status/channel/bot | Send sound sticker **intentionally rejected** oleh gating; live test tidak dijalankan |
 | `audioStickerPackMessage` | **NOT RUN / deferred** |
-| Receipt event | **NOT CAPTURED / UNVERIFIED** — tidak ada receipt event di dua live run DM dan group run; bukan bukti gagal |
+| Receipt event | **NOT CAPTURED / UNVERIFIED** — tidak ada receipt event di live run DM (Ogg, M4A, dan Opus-in-MP4) maupun group run; bukan bukti gagal |
 | Stanza attributes | **PARTIAL** — hanya `type=media` terlihat pada instrumentasi Ogg; stanza lengkap tidak ditangkap; lima `type=text` juga terlihat; group run juga tidak menangkap stanza lengkap. `mediatype=sticker` belum diverifikasi di level wire dan tidak boleh diklaim dari kode/harness. |
 | Default WhatsApp Web version | Versi `1058448691` connect dan dipakai live DM dan group; versi lama `1043857760` ditolak `405` |
 
