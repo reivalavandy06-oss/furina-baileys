@@ -80,7 +80,7 @@
     "libsignal": "^6.0.0",
     "lru-cache": "^11.6.0",
     "music-metadata": "11.16.1",
-    "p-queue": "^9.3.5",
+    "p-queue": "^10.0.0",
     "pino": "^10.4.0",
     "protobufjs": "^7.6.6",
     "whatsapp-rust-bridge": "0.5.5",

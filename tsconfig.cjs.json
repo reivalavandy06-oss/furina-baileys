@@ -5,7 +5,8 @@
     "moduleResolution": "node",
     "baseUrl": ".",
     "paths": {
-      "whatsapp-rust-bridge": ["./node_modules/whatsapp-rust-bridge/dist/index.d.ts"]
+      "whatsapp-rust-bridge": ["./node_modules/whatsapp-rust-bridge/dist/index.d.ts"],
+      "p-queue": ["./node_modules/p-queue/dist/index.d.ts"]
     },
     "verbatimModuleSyntax": false,
     "esModuleInterop": true,
