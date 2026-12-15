@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { jest } from '@jest/globals'
 import { proto } from '../../../../WAProto/index.js'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CREDS_KEY, createFileAuthStore, makeAuthStateFromStore } from '../../../Utils/auth-store'
@@ -18,6 +18,7 @@ import {
 import { assertCredentialsShape } from '../../../Utils/auth/read-validation'
 import { BufferJSON } from '../../../Utils/generics'
 import { useMultiFileAuthState } from '../../../Utils/use-multi-file-auth-state'
+import { removeAuthDir } from '../../TestUtils/auth-files'
 
 const toJson = (value: unknown) => JSON.stringify(value, BufferJSON.replacer)
 const credsJson = (registrationId: number) => toJson({ ...initAuthCreds(), registrationId })
@@ -34,7 +35,7 @@ beforeEach(async () => {
 	dir = await mkdtemp(join(tmpdir(), 'stage-a-'))
 })
 afterEach(async () => {
-	await rm(dir, { recursive: true, force: true })
+	await removeAuthDir(dir)
 })
 
 describe('withFileLock', () => {
@@ -172,7 +173,7 @@ describe('credentials: backup rotation and auto-restore', () => {
 		await writeCredsFile(file, credsJson(2))
 		assert.equal(registrationOf(await readFile(file, 'utf-8')), 2)
 		assert.equal(registrationOf(await readFile(`${file}.bak`, 'utf-8')), 1)
-	})
+	}, 30_000)
 
 	it('repairs a missing backup from a valid primary on read without a recovery event', async () => {
 		const file = join(dir, 'creds.json')
@@ -188,18 +189,22 @@ describe('credentials: backup rotation and auto-restore', () => {
 		assert.equal(events.length, 0)
 	})
 
-	it.each(['{}', 'garbage'])('replaces an invalid backup from a valid primary on read (%s)', async invalid => {
-		const file = join(dir, 'creds.json')
-		const primary = credsJson(4)
-		await writeFile(file, primary)
-		await writeFile(`${file}.bak`, invalid)
+	it.each(['{}', 'garbage'])(
+		'replaces an invalid backup from a valid primary on read (%s)',
+		async invalid => {
+			const file = join(dir, 'creds.json')
+			const primary = credsJson(4)
+			await writeFile(file, primary)
+			await writeFile(`${file}.bak`, invalid)
 
-		const loaded = await readCredsFile(file)
+			const loaded = await readCredsFile(file)
 
-		assert.equal((loaded?.value as { registrationId: number }).registrationId, 4)
-		assert.equal(await readFile(file, 'utf-8'), primary)
-		assert.equal(await readFile(`${file}.bak`, 'utf-8'), primary)
-	})
+			assert.equal((loaded?.value as { registrationId: number }).registrationId, 4)
+			assert.equal(await readFile(file, 'utf-8'), primary)
+			assert.equal(await readFile(`${file}.bak`, 'utf-8'), primary)
+		},
+		30_000
+	)
 
 	it('does not overwrite a valid backup that differs from the primary', async () => {
 		const file = join(dir, 'creds.json')

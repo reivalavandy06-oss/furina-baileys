@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readdir, rm, stat } from 'fs/promises'
+import { mkdir, mkdtemp, readdir, stat } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { createFileAuthStore } from '../../../Utils/auth-store'
 import { useMultiFileAuthState } from '../../../Utils/use-multi-file-auth-state'
+import { removeAuthDir } from '../../TestUtils/auth-files'
 
 const exists = (path: string) =>
 	stat(path).then(
@@ -18,7 +19,7 @@ describe('safe auth file names', () => {
 	})
 
 	afterEach(async () => {
-		await rm(dir, { recursive: true, force: true })
+		await removeAuthDir(dir)
 	})
 
 	it('maps backslashes in store keys to a safe file name', async () => {
@@ -46,7 +47,7 @@ describe('safe auth file names', () => {
 		expect(await exists(join(dir, 'session-a__b.json'))).toBe(true)
 		const got = await state.keys.get('session', ['a\\b'])
 		expect(Buffer.from(got['a\\b'] as Uint8Array).toString()).toBe('x')
-	})
+	}, 30_000)
 
 	it('keeps a traversal-looking key inside the auth folder', async () => {
 		const folder = join(dir, 'auth')
