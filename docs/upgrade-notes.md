@@ -8,6 +8,28 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## 1.8.0-furina-rc.4 — StickerAudio dan Sound Sticker Ogg-only
+
+- StickerAudio (experimental): schema `WAProto`, normalisasi receive, dan pengiriman
+  `{ sticker, sound }` dengan batas sound 1 MB / 30 detik.
+- Sound sticker hanya menerima **Ogg Opus**. MP4/M4A ditolak Boom 400 sebelum upload:
+  payload dan download MP4/M4A valid, tetapi playback gagal di client target yang
+  diverifikasi (AAC-in-M4A maupun Opus-in-MP4). Batas 1 MB dan 30 detik tidak berubah.
+- Playback DM Ogg dan playback grup Ogg **user-reported OK** pada perangkat target.
+  Receipt/ack dan stanza lengkap belum tertangkap; sender pending anomaly dan error
+  session `Bad MAC` pada retest grup masih terbuka dan perlu diagnosis terpisah.
+- `isAnimated` dideteksi otomatis dari header WebP untuk Buffer, stream, dan file.
+- Default WhatsApp Web version dinaikkan ke `2.3000.1058448691` setelah versi lama
+  ditolak `405`.
+- Dependency: `ws` 8.23.2 (GHSA-37g9-w4hg-h9qr) dan refresh dev resolutions
+  (cross-spawn, minimatch, glob, node-gyp, tar, serta minor/patch terkait).
+  Production audit bersih; dev advisory turun 34 -> 4 (css-what dev-only dan
+  deprecation eslint). Ini bukan klaim bahwa semua CVE sudah fixed.
+- Dokumentasi: `docs/architecture/audio-sticker-wire.md` dan aturan impact analysis
+  di `AGENTS.md`.
+- Catatan: MP4/M4A tidak didukung untuk playback, jalur grup belum bebas masalah,
+  dan dependency belum semuanya latest; Wave 1b/2 belum selesai.
+
 ## 1.8.0-furina-rc.3 — Auth Store Hardening
 
 - File auth: `.bak` dibuat pada save pertama tanpa `.bak` valid; primary hilang
