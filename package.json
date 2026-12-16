@@ -77,7 +77,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "async-mutex": "^0.5.0",
-    "libsignal": "^6.0.0",
+    "libsignal": "^6.0.1",
     "lru-cache": "^11.6.0",
     "music-metadata": "13.5.1",
     "p-queue": "^10.0.0",
