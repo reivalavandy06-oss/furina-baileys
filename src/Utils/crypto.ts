@@ -36,9 +36,8 @@ export const Curve = {
 	sign: (privateKey: Uint8Array, buf: Uint8Array) => curve.calculateSignature(privateKey, buf),
 	verify: (pubKey: Uint8Array, message: Uint8Array, signature: Uint8Array) => {
 		try {
-			curve.verifySignature(generateSignalPubKey(pubKey), message, signature)
-			return true
-		} catch (error) {
+			return curve.verifySignature(generateSignalPubKey(pubKey), message, signature)
+		} catch {
 			return false
 		}
 	}
