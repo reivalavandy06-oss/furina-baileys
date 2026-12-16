@@ -2159,6 +2159,8 @@ message Message {
     optional PollCreationMessage pollCreationMessageV5 = 111;
     optional NewsletterFollowerInviteMessage newsletterFollowerInviteMessageV2 = 113;
     optional PollResultSnapshotMessage pollResultSnapshotMessageV3 = 114;
+    optional FutureProofMessage audioStickerMessage = 134;
+    optional FutureProofMessage audioStickerPackMessage = 142;
     message AlbumMessage {
         optional uint32 expectedImageCount = 2;
         optional uint32 expectedVideoCount = 3;
@@ -2217,6 +2219,7 @@ message Message {
         optional bool viewOnce = 21;
         optional string accessibilityLabel = 22;
         optional Message.MediaKeyDomain mediaKeyDomain = 23;
+        optional string caption = 24;
     }
 
     message BCallMessage {
@@ -3500,6 +3503,11 @@ message Message {
         optional bool isLottie = 21;
         optional string accessibilityLabel = 22;
         optional Message.MediaKeyDomain mediaKeyDomain = 23;
+        optional int32 premium = 24;
+        optional string emojis = 25;
+        oneof audio {
+            Message.AudioMessage audioMessage = 26;
+        }
     }
 
     message StickerPackMessage {
@@ -4433,6 +4441,19 @@ message StatusPSA {
     optional uint64 campaignExpirationTimestamp = 45;
 }
 
+message StickerAudio {
+    optional string url = 1;
+    optional string mimetype = 2;
+    optional bytes fileSha256 = 3;
+    optional uint64 fileLength = 4;
+    optional uint32 seconds = 5;
+    optional bytes mediaKey = 7;
+    optional bytes fileEncSha256 = 8;
+    optional string directPath = 9;
+    optional int64 mediaKeyTimestamp = 10;
+    optional bytes waveform = 19;
+}
+
 message StickerMetadata {
     optional string url = 1;
     optional bytes fileSha256 = 2;
@@ -4448,6 +4469,7 @@ message StickerMetadata {
     optional bool isLottie = 12;
     optional string imageHash = 13;
     optional bool isAvatarSticker = 14;
+    optional StickerAudio audio = 15;
 }
 
 message SyncActionData {
@@ -4892,6 +4914,7 @@ message SyncActionValue {
         optional bool isLottie = 11;
         optional string imageHash = 12;
         optional bool isAvatarSticker = 13;
+        optional StickerAudio audio = 14;
     }
 
     message SubscriptionAction {

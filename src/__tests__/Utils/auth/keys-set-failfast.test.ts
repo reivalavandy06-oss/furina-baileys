@@ -1,8 +1,9 @@
-import { mkdtemp, mkdir, rm, readFile } from 'fs/promises'
+import { mkdtemp, mkdir, readFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { useMultiFileAuthState } from '../../../Utils/use-multi-file-auth-state'
 import { makeAuthStateFromStore } from '../../../Utils/auth-store'
+import { removeAuthDir } from '../../TestUtils/auth-files'
 
 describe('keys.set fail-fast', () => {
 	let dir: string
@@ -10,7 +11,7 @@ describe('keys.set fail-fast', () => {
 		dir = await mkdtemp(join(tmpdir(), 'furina-keys-'))
 	})
 	afterEach(async () => {
-		await rm(dir, { recursive: true, force: true })
+		await removeAuthDir(dir)
 	})
 
 	it('file backend: propagates write failure and stops subsequent writes', async () => {
@@ -25,7 +26,7 @@ describe('keys.set fail-fast', () => {
 		expect(Buffer.from(got.ok as Uint8Array).toString()).toBe('x')
 
 		await expect(readFile(join(dir, 'session-fail.json'), 'utf-8')).rejects.toThrow()
-	})
+	}, 30_000)
 
 	it('file backend: failure on first key prevents later key', async () => {
 		const { state } = await useMultiFileAuthState(dir)

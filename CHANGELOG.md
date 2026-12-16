@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 1.8.0-furina-rc.4 - 2026-12-15
+
+### Added
+- StickerAudio (experimental): schema WAProto, receive normalization, dan send `{ sticker, sound }` dengan batas 1 MB / 30 detik.
+- Dukungan `isAnimated` otomatis untuk sticker.
+
+### Changed
+- Sound sticker `{ sticker, sound }` sekarang hanya menerima Ogg Opus. MP4/M4A ditolak dengan Boom 400 sebelum upload karena playback gagal di client target, meskipun payload dan download valid. Batas 1 MB dan 30 detik tidak berubah.
+- Dev dependency resolutions diperbarui (cross-spawn, minimatch, glob, node-gyp, tar, dan refresh minor/patch terkait).
+
+### Fixed
+- Default WhatsApp Web version dinaikkan ke `2.3000.1058448691` setelah versi lama ditolak `405`.
+- `ws` dinaikkan ke `8.23.2` untuk GHSA-37g9-w4hg-h9qr.
+
+### Security
+- Production dependency audit bersih.
+- Dev advisory turun 34 -> 4; sisa `css-what` (3, dev-only) dan deprecation `eslint` (1). Ini bukan klaim bahwa semua CVE sudah fixed.
+
+### Documentation
+- StickerAudio wire/implementation verification, termasuk batas playback Ogg vs MP4/M4A, group user-reported OK, receipt/stanza yang belum tertangkap, dan `Bad MAC` session warning yang masih terbuka.
+- Aturan impact analysis di AGENTS.md.
+
 ## 1.8.0-furina-rc.3 - 2026-12-03
 
 ### Security
