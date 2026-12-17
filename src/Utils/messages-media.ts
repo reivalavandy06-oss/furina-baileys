@@ -564,13 +564,37 @@ export type MediaDownloadOptions = {
 export const getUrlFromDirectPath = (directPath: string, host: string = DEF_MEDIA_HOST) =>
 	`https://${host}${directPath}`
 
-const extractHost = (url: string | null | undefined): string | undefined => {
-	if (!url) return undefined
+const MEDIA_HOST_DOMAIN = 'whatsapp.net'
+const PLACEHOLDER_MEDIA_HOST = 'a.whatsapp.net'
+
+const invalidMediaUrl = (message: string) => new Boom(message, { statusCode: 400 })
+
+const isWhatsAppMediaHost = (hostname: string) => {
+	const value = hostname.toLowerCase()
+	return value !== PLACEHOLDER_MEDIA_HOST && value.endsWith(`.${MEDIA_HOST_DOMAIN}`)
+}
+
+const parseTrustedMediaUrl = (url?: string | null): URL | undefined => {
+	if (!url) {
+		return undefined
+	}
+
+	let parsed: URL
 	try {
-		return new URL(url).host
+		parsed = new URL(url)
 	} catch {
 		return undefined
 	}
+
+	if (parsed.protocol !== 'https:' || parsed.port || parsed.username || parsed.password) {
+		return undefined
+	}
+
+	if (!isWhatsAppMediaHost(parsed.hostname)) {
+		return undefined
+	}
+
+	return parsed
 }
 
 export const downloadContentFromMessage = async (
@@ -578,12 +602,35 @@ export const downloadContentFromMessage = async (
 	type: MediaType,
 	opts: MediaDownloadOptions = {}
 ) => {
-	// Fallback host: explicit opt > host parsed from `url` > DEF_MEDIA_HOST.
-	// Lets us honor a non-default host carried by the proto without forcing callers to thread it through.
-	const fallbackHost = opts.host ?? extractHost(url)
-	const downloadUrl = directPath ? getUrlFromDirectPath(directPath, fallbackHost) : url
+	const trustedUrl = parseTrustedMediaUrl(url)
+	let downloadUrl: string | undefined
+
+	if (directPath) {
+		if (typeof directPath !== 'string' || !directPath.startsWith('/') || directPath.startsWith('//')) {
+			throw invalidMediaUrl('Invalid media directPath')
+		}
+		downloadUrl = getUrlFromDirectPath(directPath, opts.host ?? trustedUrl?.host)
+	} else if (url) {
+		if (!trustedUrl) {
+			throw invalidMediaUrl('Media URL is not on a WhatsApp media host')
+		}
+		downloadUrl = trustedUrl.toString()
+	}
+
 	if (!downloadUrl) {
-		throw new Boom('No valid media URL or directPath present in message', { statusCode: 400 })
+		throw invalidMediaUrl('No valid media URL or directPath present in message')
+	}
+
+	const expectedHost = opts.host ?? trustedUrl?.host ?? DEF_MEDIA_HOST
+	let parsedDownloadUrl: URL
+	try {
+		parsedDownloadUrl = new URL(downloadUrl)
+	} catch {
+		throw invalidMediaUrl('Invalid media URL')
+	}
+
+	if (parsedDownloadUrl.protocol !== 'https:' || parsedDownloadUrl.host.toLowerCase() !== expectedHost.toLowerCase()) {
+		throw invalidMediaUrl('Invalid media URL')
 	}
 
 	const keys = await getMediaKeys(mediaKey, type)
