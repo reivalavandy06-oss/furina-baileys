@@ -161,6 +161,10 @@ export type URLGenerationOptions = {
 	fetchOpts: {
 		/** Timeout in ms */
 		timeout: number
+		/**
+		 * Not supported by the safe preview fetcher.
+		 * A non-empty value is rejected with Boom 400.
+		 */
 		proxyUrl?: string
 		headers?: RequestHeadersInit
 	}
@@ -515,6 +519,12 @@ export const getUrlInfo = async (
 		fetchOpts: { timeout: DEFAULT_FETCH_TIMEOUT_MS }
 	}
 ): Promise<WAUrlInfo | undefined> => {
+	if (opts.fetchOpts?.proxyUrl) {
+		throw new Boom('proxyUrl is not supported by the safe link preview fetcher', {
+			statusCode: 400
+		})
+	}
+
 	let host: string | undefined
 	try {
 		const previewUrl = parsePreviewUrl(text)

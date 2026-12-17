@@ -1,3 +1,4 @@
+import { Boom } from '@hapi/boom'
 import { jest } from '@jest/globals'
 import { EventEmitter } from 'events'
 import { Readable } from 'stream'
@@ -644,5 +645,29 @@ describe('getUrlInfo safe page fetcher', () => {
 	it('returns undefined when the page request fails', async () => {
 		requestImpl = () => ({ error: new Error('connection refused') })
 		await expect(getUrlInfo('https://public.example/page', defaultFetchOpts())).resolves.toBeUndefined()
+	})
+
+	it('rejects a non-empty proxyUrl with Boom 400 before fetching', async () => {
+		let thrown: unknown
+		try {
+			await getUrlInfo('https://public.example/page', {
+				...defaultFetchOpts(),
+				fetchOpts: { timeout: 1000, proxyUrl: 'http://127.0.0.1:8080' }
+			})
+		} catch (error) {
+			thrown = error
+		}
+
+		expect(thrown).toBeInstanceOf(Boom)
+		expect((thrown as Boom).output.statusCode).toBe(400)
+		expect((thrown as Boom).message).toBe('proxyUrl is not supported by the safe link preview fetcher')
+		expect(requestRecords).toHaveLength(0)
+		expect(mockLookup).not.toHaveBeenCalled()
+	})
+
+	it('continues fetching normally when proxyUrl is absent', async () => {
+		const result = await getUrlInfo('https://public.example/page', defaultFetchOpts())
+		expect(result?.title).toBe('Preview')
+		expect(requestRecords).toHaveLength(1)
 	})
 })
