@@ -1662,9 +1662,9 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			await messageMutex.mutex(async () => {
 				await decrypt()
 
-				if (msg.key?.remoteJid && msg.key?.id && msg.message && messageRetryManager) {
-					messageRetryManager.addRecentMessage(msg.key.remoteJid, msg.key.id, msg.message)
-				}
+				// Received messages must never be cached for retries: answering a retry receipt
+				// resends message content from this account, so only messages sent by this
+				// device are cached (in relayMessage).
 
 				// message failed to decrypt
 				if (msg.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT && msg.category !== 'peer') {

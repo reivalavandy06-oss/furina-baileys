@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Security
+
+- Retry receipt tidak lagi dapat memicu pengiriman ulang pesan yang diterima.
+  Cache retry sekarang hanya berisi pesan yang dikirim device ini.
+  Konsumen yang mengimplementasikan getMessage harus hanya mengembalikan
+  pesan milik akun sendiri.
+
 ## 1.8.0-furina-rc.4 - 2026-12-15
 
 ### Added
