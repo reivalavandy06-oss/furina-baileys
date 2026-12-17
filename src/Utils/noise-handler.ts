@@ -17,6 +17,95 @@ const generateIV = (counter: number): Uint8Array => {
 	return new Uint8Array(iv)
 }
 
+type NoiseCertificateRoot = {
+	publicKey: Uint8Array
+	serial: number
+}
+
+export const verifyNoiseCertificateChain = (
+	certChain: Uint8Array,
+	serverStaticKey: Uint8Array,
+	root: NoiseCertificateRoot = {
+		publicKey: WA_CERT_DETAILS.PUBLIC_KEY,
+		serial: WA_CERT_DETAILS.SERIAL
+	}
+): void => {
+	let decoded: proto.CertChain
+	try {
+		decoded = proto.CertChain.decode(certChain)
+	} catch {
+		throw new Boom('invalid noise certificate chain', { statusCode: 400 })
+	}
+
+	const { intermediate, leaf } = decoded
+
+	if (!intermediate?.details?.length || !intermediate.signature?.length) {
+		throw new Boom('invalid noise intermediate certificate', { statusCode: 400 })
+	}
+
+	if (!leaf?.details?.length || !leaf.signature?.length) {
+		throw new Boom('invalid noise leaf certificate', { statusCode: 400 })
+	}
+
+	let intermediateDetails: proto.CertChain.NoiseCertificate.IDetails
+	let leafDetails: proto.CertChain.NoiseCertificate.IDetails
+	try {
+		intermediateDetails = proto.CertChain.NoiseCertificate.Details.decode(intermediate.details)
+	} catch {
+		throw new Boom('invalid noise intermediate certificate details', { statusCode: 400 })
+	}
+
+	try {
+		leafDetails = proto.CertChain.NoiseCertificate.Details.decode(leaf.details)
+	} catch {
+		throw new Boom('invalid noise leaf certificate details', { statusCode: 400 })
+	}
+
+	if (intermediateDetails.serial === null || intermediateDetails.serial === undefined) {
+		throw new Boom('missing noise intermediate certificate serial', { statusCode: 400 })
+	}
+
+	if (intermediateDetails.issuerSerial === null || intermediateDetails.issuerSerial === undefined) {
+		throw new Boom('missing noise intermediate certificate issuer serial', { statusCode: 400 })
+	}
+
+	if (intermediateDetails.key === null || intermediateDetails.key === undefined) {
+		throw new Boom('missing noise intermediate certificate key', { statusCode: 400 })
+	}
+
+	if (leafDetails.serial === null || leafDetails.serial === undefined) {
+		throw new Boom('missing noise leaf certificate serial', { statusCode: 400 })
+	}
+
+	if (leafDetails.issuerSerial === null || leafDetails.issuerSerial === undefined) {
+		throw new Boom('missing noise leaf certificate issuer serial', { statusCode: 400 })
+	}
+
+	if (leafDetails.key === null || leafDetails.key === undefined) {
+		throw new Boom('missing noise leaf certificate key', { statusCode: 400 })
+	}
+
+	if (intermediateDetails.issuerSerial !== root.serial) {
+		throw new Boom('noise intermediate issuer serial mismatch', { statusCode: 400 })
+	}
+
+	if (!Curve.verify(root.publicKey, intermediate.details, intermediate.signature)) {
+		throw new Boom('noise intermediate certificate signature invalid', { statusCode: 400 })
+	}
+
+	if (leafDetails.issuerSerial !== intermediateDetails.serial) {
+		throw new Boom('noise leaf issuer serial mismatch', { statusCode: 400 })
+	}
+
+	if (!Curve.verify(intermediateDetails.key, leaf.details, leaf.signature)) {
+		throw new Boom('noise leaf certificate signature invalid', { statusCode: 400 })
+	}
+
+	if (!Buffer.from(leafDetails.key).equals(Buffer.from(serverStaticKey))) {
+		throw new Boom('noise leaf certificate key mismatch', { statusCode: 400 })
+	}
+}
+
 class TransportState {
 	private readCounter = 0
 	private writeCounter = 0
@@ -188,39 +277,7 @@ export const makeNoiseHandler = ({
 
 			const certDecoded = decrypt(serverHello!.payload!)
 
-			const { intermediate: certIntermediate, leaf } = proto.CertChain.decode(certDecoded)
-			// leaf
-			if (!leaf?.details || !leaf?.signature) {
-				throw new Boom('invalid noise leaf certificate', { statusCode: 400 })
-			}
-
-			if (!certIntermediate?.details || !certIntermediate?.signature) {
-				throw new Boom('invalid noise intermediate certificate', { statusCode: 400 })
-			}
-
-			const details = proto.CertChain.NoiseCertificate.Details.decode(certIntermediate.details)
-
-			const { issuerSerial } = details
-
-			const verify = Curve.verify(details.key!, leaf.details, leaf.signature)
-
-			const verifyIntermediate = Curve.verify(
-				WA_CERT_DETAILS.PUBLIC_KEY,
-				certIntermediate.details,
-				certIntermediate.signature
-			)
-
-			if (!verify) {
-				throw new Boom('noise certificate signature invalid', { statusCode: 400 })
-			}
-
-			if (!verifyIntermediate) {
-				throw new Boom('noise intermediate certificate signature invalid', { statusCode: 400 })
-			}
-
-			if (issuerSerial !== WA_CERT_DETAILS.SERIAL) {
-				throw new Boom('certification match failed', { statusCode: 400 })
-			}
+			verifyNoiseCertificateChain(certDecoded, decStaticContent)
 
 			const keyEnc = encrypt(noiseKey.public)
 			mixIntoKey(Curve.sharedKey(noiseKey.private, serverHello!.ephemeral!))
