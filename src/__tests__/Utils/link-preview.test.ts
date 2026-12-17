@@ -158,6 +158,29 @@ jest.unstable_mockModule('https', () => ({
 	request: fakeRequest('https')
 }))
 
+type PrepareMediaResult = {
+	imageMessage?: {
+		jpegThumbnail?: Uint8Array
+		[key: string]: unknown
+	}
+}
+
+let prepareWAMessageMediaMock = jest.fn(async (_message: unknown, _options: unknown): Promise<PrepareMediaResult> => ({
+	imageMessage: { jpegThumbnail: new Uint8Array([1, 2, 3]) }
+}))
+let extractImageThumbMock = jest.fn(async (_buffer: Buffer, _width: number) => ({
+	buffer: Buffer.from([9, 8, 7]),
+	original: { width: 1, height: 1 }
+}))
+
+jest.unstable_mockModule('../../Utils/messages', () => ({
+	prepareWAMessageMedia: prepareWAMessageMediaMock
+}))
+
+jest.unstable_mockModule('../../Utils/messages-media', () => ({
+	extractImageThumb: extractImageThumbMock
+}))
+
 const { createPublicOnlyLookup, getUrlInfo, isPublicAddress, publicOnlyLookup, resolvePublicAddresses } =
 	await import('../../Utils/link-preview')
 
@@ -171,15 +194,24 @@ const silentLogger = {
 	error: () => {}
 }
 
-const htmlPage = (title: string, image = 'https://example.com/og.png') =>
+const htmlPage = (title: string, image?: string) =>
 	`<html><head><title>${title}</title><meta property="og:title" content="${title}">` +
-	`<meta property="og:description" content="A description"><meta property="og:image" content="${image}">` +
+	`<meta property="og:description" content="A description">` +
+	(image ? `<meta property="og:image" content="${image}">` : '') +
 	`</head><body></body></html>`
 
 const defaultFetchOpts = (headers?: Record<string, string>) => ({
 	thumbnailWidth: 192,
 	fetchOpts: { timeout: 1000, headers },
 	logger: silentLogger
+})
+
+const imageBytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+const pageResponse = (title: string, image?: string): MockRequestSpec => ({
+	response: { statusCode: 200, headers: { 'content-type': 'text/html' }, body: htmlPage(title, image) }
+})
+const imageResponse = (bytes: Buffer = imageBytes, contentType = 'image/jpeg'): MockRequestSpec => ({
+	response: { statusCode: 200, headers: { 'content-type': contentType }, body: bytes }
 })
 
 describe('isPublicAddress', () => {
@@ -273,10 +305,10 @@ describe('getUrlInfo safe page fetcher', () => {
 	beforeEach(() => {
 		requestRecords.length = 0
 		mockLookup.mockClear()
+		prepareWAMessageMediaMock.mockClear()
+		extractImageThumbMock.mockClear()
 		lookupImpl = async () => [{ address: '8.8.8.8', family: 4 }]
-		requestImpl = () => ({
-			response: { statusCode: 200, headers: { 'content-type': 'text/html' }, body: htmlPage('Preview') }
-		})
+		requestImpl = () => pageResponse('Preview')
 	})
 
 	it('rejects non-http(s) URLs', async () => {
@@ -409,22 +441,190 @@ describe('getUrlInfo safe page fetcher', () => {
 		expect(result?.title).toBe('Stacked')
 	})
 
-	it('does not fetch an og:image thumbnail in step 1', async () => {
-		requestImpl = () => ({
-			response: {
-				statusCode: 200,
-				headers: { 'content-type': 'text/html' },
-				body: htmlPage('NoImageFetch', 'https://cdn.example/og.png')
-			}
+	it('returns a jpeg thumbnail for a public image with image content type', async () => {
+		const thumb = Buffer.from([1, 2, 3])
+		extractImageThumbMock.mockResolvedValueOnce({
+			buffer: thumb,
+			original: { width: 1, height: 1 }
 		})
+		requestImpl = url => {
+			if (url.hostname === 'public.example' && url.pathname === '/page') {
+				return pageResponse('WithImage', 'https://public.example/og.jpg')
+			}
+			if (url.hostname === 'public.example' && url.pathname === '/og.jpg') {
+				return imageResponse(imageBytes)
+			}
+			throw new Error(`unexpected request to ${url.hostname}`)
+		}
 
 		const result = await getUrlInfo('https://public.example/page', defaultFetchOpts())
-		expect(result?.title).toBe('NoImageFetch')
-		expect(result?.originalThumbnailUrl).toBe('https://cdn.example/og.png')
+		expect(result?.title).toBe('WithImage')
+		expect(result?.originalThumbnailUrl).toBe('https://public.example/og.jpg')
+		expect(result?.jpegThumbnail?.equals(thumb)).toBe(true)
+		expect(result?.highQualityThumbnail).toBeUndefined()
+		expect(extractImageThumbMock).toHaveBeenCalledTimes(1)
+		const [imageBufferArg, widthArg] = extractImageThumbMock.mock.calls[0]!
+		expect(Buffer.isBuffer(imageBufferArg)).toBe(true)
+		expect(imageBufferArg.equals(imageBytes)).toBe(true)
+		expect(widthArg).toBe(192)
+		expect(requestRecords).toHaveLength(2)
+	})
+
+	it('skips a private image URL without requesting it and still returns the preview', async () => {
+		lookupImpl = async hostname =>
+			hostname === '127.0.0.1' ? [{ address: '127.0.0.1', family: 4 }] : [{ address: '8.8.8.8', family: 4 }]
+		requestImpl = url => {
+			if (url.hostname === 'public.example' && url.pathname === '/page') {
+				return pageResponse('PrivateImage', 'https://127.0.0.1/secret.jpg')
+			}
+			throw new Error(`unexpected request to ${url.hostname}`)
+		}
+
+		const result = await getUrlInfo('https://public.example/page', defaultFetchOpts())
+		expect(result?.title).toBe('PrivateImage')
+		expect(result?.originalThumbnailUrl).toBe('https://127.0.0.1/secret.jpg')
 		expect(result?.jpegThumbnail).toBeUndefined()
 		expect(result?.highQualityThumbnail).toBeUndefined()
 		expect(requestRecords).toHaveLength(1)
-		expect(requestRecords[0]!.url.hostname).toBe('public.example')
+		expect(extractImageThumbMock).not.toHaveBeenCalled()
+	})
+
+	it('rejects an image redirect to a private host', async () => {
+		lookupImpl = async hostname =>
+			hostname === '127.0.0.1' ? [{ address: '127.0.0.1', family: 4 }] : [{ address: '8.8.8.8', family: 4 }]
+		requestImpl = url => {
+			if (url.hostname === 'public.example' && url.pathname === '/page') {
+				return pageResponse('ImageRedirectPrivate', 'https://cdn.example/start.jpg')
+			}
+			if (url.hostname === 'cdn.example' && url.pathname === '/start.jpg') {
+				return {
+					response: { statusCode: 302, headers: { location: 'https://127.0.0.1/secret.jpg' } }
+				}
+			}
+			return imageResponse()
+		}
+
+		const result = await getUrlInfo('https://public.example/page', defaultFetchOpts())
+		expect(result?.title).toBe('ImageRedirectPrivate')
+		expect(result?.jpegThumbnail).toBeUndefined()
+		expect(requestRecords).toHaveLength(2)
+		expect(requestRecords.some(record => record.url.hostname === '127.0.0.1')).toBe(false)
+		expect(extractImageThumbMock).not.toHaveBeenCalled()
+	})
+
+	it('drops credentials across an image redirect while keeping allowlisted headers', async () => {
+		requestImpl = url => {
+			if (url.hostname === 'public.example' && url.pathname === '/page') {
+				return pageResponse('ImageRedirectHeaders', 'https://public.example/start.jpg')
+			}
+			if (url.hostname === 'public.example' && url.pathname === '/start.jpg') {
+				return {
+					response: { statusCode: 302, headers: { location: 'https://img-cdn.example/final.jpg' } }
+				}
+			}
+			if (url.hostname === 'img-cdn.example' && url.pathname === '/final.jpg') {
+				return imageResponse()
+			}
+			throw new Error(`unexpected request to ${url.hostname}`)
+		}
+
+		const result = await getUrlInfo(
+			'https://public.example/page',
+			defaultFetchOpts({
+				'Authorization': 'Bearer secret-token',
+				'Cookie': 'session=secret',
+				'X-Api-Key': 'secret-key',
+				'Accept-Language': 'en-US',
+				'User-Agent': 'test-agent'
+			})
+		)
+		expect(result?.title).toBe('ImageRedirectHeaders')
+		expect(result?.jpegThumbnail).toBeDefined()
+		expect(requestRecords).toHaveLength(3)
+		const imageStartHeaders = requestRecords[1]!.options.headers as Record<string, string>
+		const finalHeaders = requestRecords[2]!.options.headers as Record<string, string>
+		expect(imageStartHeaders.authorization).toBe('Bearer secret-token')
+		expect(finalHeaders.authorization).toBeUndefined()
+		expect(finalHeaders.cookie).toBeUndefined()
+		expect(finalHeaders['x-api-key']).toBeUndefined()
+		expect(finalHeaders['accept-language']).toBe('en-US')
+		expect(finalHeaders['user-agent']).toBe('test-agent')
+	})
+
+	it('returns no thumbnail for a non-image content type', async () => {
+		requestImpl = url => {
+			if (url.hostname === 'public.example' && url.pathname === '/page') {
+				return pageResponse('NotImage', 'https://public.example/og.txt')
+			}
+			if (url.hostname === 'public.example' && url.pathname === '/og.txt') {
+				return {
+					response: { statusCode: 200, headers: { 'content-type': 'text/plain' }, body: 'not an image' }
+				}
+			}
+			throw new Error(`unexpected request to ${url.hostname}`)
+		}
+
+		const result = await getUrlInfo('https://public.example/page', defaultFetchOpts())
+		expect(result?.title).toBe('NotImage')
+		expect(result?.jpegThumbnail).toBeUndefined()
+		expect(result?.highQualityThumbnail).toBeUndefined()
+		expect(extractImageThumbMock).not.toHaveBeenCalled()
+		expect(requestRecords).toHaveLength(2)
+	})
+
+	it('returns no thumbnail when the image exceeds 5 MiB', async () => {
+		const oversized = Buffer.alloc(5 * 1024 * 1024 + 1)
+		requestImpl = url => {
+			if (url.hostname === 'public.example' && url.pathname === '/page') {
+				return pageResponse('TooLarge', 'https://public.example/og.jpg')
+			}
+			if (url.hostname === 'public.example' && url.pathname === '/og.jpg') {
+				return imageResponse(oversized)
+			}
+			throw new Error(`unexpected request to ${url.hostname}`)
+		}
+
+		const result = await getUrlInfo('https://public.example/page', defaultFetchOpts())
+		expect(result?.title).toBe('TooLarge')
+		expect(result?.jpegThumbnail).toBeUndefined()
+		expect(extractImageThumbMock).not.toHaveBeenCalled()
+		expect(requestRecords).toHaveLength(2)
+	})
+
+	it('passes the image Buffer to prepareWAMessageMedia when uploadImage is set', async () => {
+		const highQuality = { jpegThumbnail: new Uint8Array([7, 8, 9]), directPath: '/thumb.jpg' }
+		prepareWAMessageMediaMock.mockResolvedValueOnce({ imageMessage: highQuality })
+		requestImpl = url => {
+			if (url.hostname === 'public.example' && url.pathname === '/page') {
+				return pageResponse('UploadImage', 'https://public.example/og.jpg')
+			}
+			if (url.hostname === 'public.example' && url.pathname === '/og.jpg') {
+				return imageResponse(imageBytes)
+			}
+			throw new Error(`unexpected request to ${url.hostname}`)
+		}
+		const uploadImage = jest.fn(async () => ({ mediaUrl: 'https://upload.example/media', directPath: '/media' }))
+
+		const result = await getUrlInfo('https://public.example/page', {
+			...defaultFetchOpts(),
+			uploadImage
+		})
+		expect(result?.title).toBe('UploadImage')
+		expect(result?.originalThumbnailUrl).toBe('https://public.example/og.jpg')
+		expect(result?.highQualityThumbnail).toBe(highQuality)
+		expect(result?.jpegThumbnail).toEqual(Buffer.from([7, 8, 9]))
+		expect(extractImageThumbMock).not.toHaveBeenCalled()
+		expect(prepareWAMessageMediaMock).toHaveBeenCalledTimes(1)
+		const [mediaArg, optionsArg] = prepareWAMessageMediaMock.mock.calls[0]!
+		expect(mediaArg).toEqual({ image: imageBytes })
+		expect(Object.keys(mediaArg as object)).toEqual(['image'])
+		expect(Buffer.isBuffer((mediaArg as { image: unknown }).image)).toBe(true)
+		expect((mediaArg as { image: { url?: string } }).image.url).toBeUndefined()
+		expect(optionsArg).toMatchObject({
+			upload: uploadImage,
+			mediaTypeOverride: 'thumbnail-link'
+		})
+		expect((optionsArg as { options?: { timeout?: number } }).options?.timeout).toBe(1000)
 	})
 
 	it('returns undefined instead of throwing on validation errors', async () => {

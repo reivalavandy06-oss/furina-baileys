@@ -8,10 +8,13 @@ import { pipeline } from 'stream/promises'
 import { createBrotliDecompress, createGunzip, createInflate } from 'zlib'
 import type { WAMediaUploadFunction, WAUrlInfo } from '../Types'
 import type { ILogger } from './logger'
+import { prepareWAMessageMedia } from './messages'
+import { extractImageThumb } from './messages-media'
 
 const THUMBNAIL_WIDTH_PX = 192
 const DEFAULT_FETCH_TIMEOUT_MS = 3000
 const MAX_HTML_BYTES = 2 * 1024 * 1024
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const MAX_REDIRECTS = 5
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
@@ -220,12 +223,12 @@ const getContentEncodings = (headers: Record<string, string>) =>
 		.map(value => value.trim().toLowerCase())
 		.filter(Boolean)
 
-const createByteLimitTransform = (label: string) => {
+const createByteLimitTransform = (label: string, maxBytes: number) => {
 	let totalBytes = 0
 	return new Transform({
 		transform(chunk, _encoding, callback) {
 			totalBytes += Buffer.isBuffer(chunk) ? chunk.length : Buffer.byteLength(chunk as Uint8Array)
-			if (totalBytes > MAX_HTML_BYTES) {
+			if (totalBytes > maxBytes) {
 				callback(new Boom(`Link preview ${label} exceeds size limit`, { statusCode: 413 }))
 				return
 			}
@@ -249,9 +252,9 @@ const createDecoder = (encoding: string): Transform | undefined => {
 
 type HopResult =
 	| { kind: 'redirect'; location: string }
-	| { kind: 'response'; statusCode: number; headers: Record<string, string>; data: string }
+	| { kind: 'response'; statusCode: number; headers: Record<string, string>; body: Buffer }
 
-const fetchHop = (url: URL, headers: Record<string, string>, timeout: number): Promise<HopResult> => {
+const fetchHop = (url: URL, headers: Record<string, string>, timeout: number, maxBytes: number): Promise<HopResult> => {
 	return new Promise((resolve, reject) => {
 		const transport = url.protocol === 'https:' ? https : http
 		const signal = AbortSignal.timeout(timeout)
@@ -347,17 +350,16 @@ const fetchHop = (url: URL, headers: Record<string, string>, timeout: number): P
 							callback()
 						}
 					})
-					const rawLimit = createByteLimitTransform('response')
-					const decodedLimit = createByteLimitTransform('decoded response')
+					const rawLimit = createByteLimitTransform('response', maxBytes)
+					const decodedLimit = createByteLimitTransform('decoded response', maxBytes)
 
 					pipeline([res, rawLimit, ...decoders, decodedLimit, collector])
 						.then(() => {
-							const data = Buffer.concat(chunks).toString('utf8')
 							succeed({
 								kind: 'response',
 								statusCode,
 								headers: responseHeaders,
-								data
+								body: Buffer.concat(chunks)
 							})
 						})
 						.catch(fail)
@@ -404,17 +406,25 @@ const parsePreviewUrl = (text: string): URL | undefined => {
 	}
 }
 
+type FetchedResource = {
+	url: string
+	headers: Record<string, string>
+	body: Buffer
+}
+
 type FetchedPage = {
 	url: string
 	headers: Record<string, string>
 	data: string
 }
 
-const fetchPreviewPage = async (
+const fetchSafeResource = async (
 	initialUrl: URL,
 	callerHeaders: Record<string, string>,
-	timeout: number
-): Promise<FetchedPage> => {
+	initialOrigin: string,
+	timeout: number,
+	maxBytes: number
+): Promise<FetchedResource> => {
 	let currentUrl = initialUrl
 	let redirects = 0
 
@@ -423,8 +433,8 @@ const fetchPreviewPage = async (
 			throw new Boom('Link preview URL must use http or https', { statusCode: 400 })
 		}
 		await resolvePublicAddresses(currentUrl.hostname)
-		const hopHeaders = headersForHop(currentUrl, initialUrl.origin, callerHeaders)
-		const hop = await fetchHop(currentUrl, hopHeaders, timeout)
+		const hopHeaders = headersForHop(currentUrl, initialOrigin, callerHeaders)
+		const hop = await fetchHop(currentUrl, hopHeaders, timeout, maxBytes)
 
 		if (hop.kind === 'redirect') {
 			if (redirects >= MAX_REDIRECTS) {
@@ -444,8 +454,51 @@ const fetchPreviewPage = async (
 		return {
 			url: currentUrl.toString(),
 			headers: hop.headers,
-			data: hop.data
+			body: hop.body
 		}
+	}
+}
+
+const fetchPreviewPage = async (
+	initialUrl: URL,
+	callerHeaders: Record<string, string>,
+	timeout: number
+): Promise<FetchedPage> => {
+	const resource = await fetchSafeResource(initialUrl, callerHeaders, initialUrl.origin, timeout, MAX_HTML_BYTES)
+	return {
+		url: resource.url,
+		headers: resource.headers,
+		data: resource.body.toString('utf8')
+	}
+}
+
+const fetchPreviewImage = async (
+	imageUrlValue: string,
+	callerHeaders: Record<string, string>,
+	initialOrigin: string,
+	timeout: number
+): Promise<Buffer> => {
+	let imageUrl: URL
+	try {
+		imageUrl = new URL(imageUrlValue)
+	} catch {
+		throw new Boom('Invalid link preview image URL', { statusCode: 400 })
+	}
+
+	const resource = await fetchSafeResource(imageUrl, callerHeaders, initialOrigin, timeout, MAX_IMAGE_BYTES)
+	const contentType = (resource.headers['content-type'] ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
+	if (!contentType.startsWith('image/')) {
+		throw new Boom('Link preview image has an unsupported content type', { statusCode: 400 })
+	}
+
+	return resource.body
+}
+
+const getHostFromUrl = (value: string): string | undefined => {
+	try {
+		return new URL(value).hostname
+	} catch {
+		return undefined
 	}
 }
 
@@ -489,9 +542,29 @@ export const getUrlInfo = async (
 				originalThumbnailUrl: image
 			}
 
-			// TODO(link-preview step 2): fetch og:image with the same safe public-only
-			// fetcher and generate thumbnails. Image fetching is intentionally disabled
-			// until then.
+			if (image) {
+				try {
+					const imageBuffer = await fetchPreviewImage(image, callerHeaders, previewUrl.origin, timeout)
+					if (opts.uploadImage) {
+						const { imageMessage } = await prepareWAMessageMedia(
+							{ image: imageBuffer },
+							{
+								upload: opts.uploadImage,
+								mediaTypeOverride: 'thumbnail-link',
+								options: opts.fetchOpts
+							}
+						)
+						urlInfo.jpegThumbnail = imageMessage?.jpegThumbnail ? Buffer.from(imageMessage.jpegThumbnail) : undefined
+						urlInfo.highQualityThumbnail = imageMessage || undefined
+					} else {
+						const { buffer } = await extractImageThumb(imageBuffer, opts.thumbnailWidth)
+						urlInfo.jpegThumbnail = buffer
+					}
+				} catch (err) {
+					opts.logger?.debug({ err, host: getHostFromUrl(image) }, 'error in generating link preview thumbnail')
+				}
+			}
+
 			return urlInfo
 		}
 	} catch (err) {
