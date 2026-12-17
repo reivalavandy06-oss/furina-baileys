@@ -1,7 +1,15 @@
 import { Boom } from '@hapi/boom'
 import { randomBytes } from 'crypto'
+import { promises as fs } from 'fs'
 import type { DownloadableMessage } from '../../Types'
-import { downloadContentFromMessage, getHttpStream, type MediaDownloadOptions } from '../../Utils/messages-media'
+import {
+	downloadContentFromMessage,
+	downloadEncryptedContent,
+	encryptedStream,
+	getHttpStream,
+	getMediaKeys,
+	type MediaDownloadOptions
+} from '../../Utils/messages-media'
 
 describe('media download stream errors', () => {
 	let originalFetch: typeof globalThis.fetch
@@ -234,5 +242,117 @@ describe('media download host validation', () => {
 		await expectRejected({ mediaKey: randomBytes(32), directPath: '/v/test' }, 'Invalid media URL', {
 			host: 'media.example.test/path'
 		})
+	})
+})
+
+describe('media download MAC trailer', () => {
+	let originalFetch: typeof globalThis.fetch
+	let tempFiles: string[]
+
+	beforeEach(() => {
+		originalFetch = globalThis.fetch
+		tempFiles = []
+	})
+
+	afterEach(async () => {
+		globalThis.fetch = originalFetch
+		for (const file of tempFiles) {
+			try {
+				await fs.unlink(file)
+			} catch {}
+		}
+	})
+
+	const createEncryptedMedia = async (plaintext: Buffer) => {
+		const encrypted = await encryptedStream(plaintext, 'image')
+		tempFiles.push(encrypted.encFilePath)
+		const ciphertextWithMac = await fs.readFile(encrypted.encFilePath)
+		return { ...encrypted, ciphertextWithMac }
+	}
+
+	const mockFetchBytes = (bytes: Buffer) => {
+		globalThis.fetch = async () => new Response(new Uint8Array(bytes))
+	}
+
+	const readStream = async (stream: AsyncIterable<Buffer | Uint8Array>) => {
+		const chunks: Buffer[] = []
+		for await (const chunk of stream) {
+			chunks.push(Buffer.from(chunk))
+		}
+		return Buffer.concat(chunks)
+	}
+
+	it('accepts a valid MAC trailer and returns the original plaintext', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		mockFetchBytes(ciphertextWithMac)
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image')
+		const result = await readStream(stream)
+
+		expect(result.equals(plaintext)).toBe(true)
+	})
+
+	it('rejects tampered ciphertext with a MAC mismatch', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		const tampered = Buffer.from(ciphertextWithMac)
+		tampered[0] = tampered[0]! ^ 0xff
+		mockFetchBytes(tampered)
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image')
+		await expect(readStream(stream)).rejects.toThrow('Media MAC mismatch')
+	})
+
+	it('rejects a tampered MAC trailer with a MAC mismatch', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		const tampered = Buffer.from(ciphertextWithMac)
+		tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 0xff
+		mockFetchBytes(tampered)
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image')
+		await expect(readStream(stream)).rejects.toThrow('Media MAC mismatch')
+	})
+
+	it('rejects a file truncated by 4 bytes', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		mockFetchBytes(ciphertextWithMac.subarray(0, ciphertextWithMac.length - 4))
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image')
+		await expect(readStream(stream)).rejects.toThrow('Media file is truncated or malformed')
+	})
+
+	it('rejects a very short file as truncated or malformed', async () => {
+		const plaintext = randomBytes(64)
+		const { mediaKey } = await createEncryptedMedia(plaintext)
+		mockFetchBytes(Buffer.from([1, 2, 3, 4]))
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image')
+		await expect(readStream(stream)).rejects.toThrow('Media file is truncated or malformed')
+	})
+
+	it('skips the MAC check for range downloads', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		mockFetchBytes(ciphertextWithMac)
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image', { endByte: 40 })
+		const result = await readStream(stream)
+
+		expect(result.equals(plaintext.subarray(0, 40))).toBe(true)
+	})
+
+	it('skips the MAC check for a direct caller without macKey', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		const { cipherKey, iv } = await getMediaKeys(mediaKey, 'image')
+		mockFetchBytes(ciphertextWithMac)
+
+		const stream = await downloadEncryptedContent('https://mmg.whatsapp.net/v/test', { cipherKey, iv })
+		const result = await readStream(stream)
+
+		expect(result.equals(plaintext)).toBe(true)
 	})
 })

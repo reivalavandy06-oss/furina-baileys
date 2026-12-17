@@ -548,6 +548,7 @@ export const encryptedStream = async (
 export const DEF_MEDIA_HOST = 'mmg.whatsapp.net'
 
 const AES_CHUNK_SIZE = 16
+const MEDIA_MAC_LENGTH = 10
 
 const toSmallestChunkSize = (num: number) => {
 	return Math.floor(num / AES_CHUNK_SIZE) * AES_CHUNK_SIZE
@@ -640,11 +641,20 @@ export const downloadContentFromMessage = async (
 
 /**
  * Decrypts and downloads an AES256-CBC encrypted file given the keys.
- * Assumes the SHA256 of the plaintext is appended to the end of the ciphertext
+ *
+ * On full downloads (no startByte/endByte) and when macKey is provided, the
+ * trailing 10-byte HMAC-SHA256(macKey, iv || ciphertext) is verified before
+ * the stream completes without error. Plaintext bytes flow before the MAC is
+ * checked, so consumers must treat the data as untrusted until the stream
+ * ends without an error.
+ *
+ * Range downloads (startByte/endByte set) do not receive the full ciphertext
+ * trailer and cannot be MAC-verified; a direct caller without macKey skips the
+ * check.
  * */
 export const downloadEncryptedContent = async (
 	downloadUrl: string,
-	{ cipherKey, iv }: MediaDecryptionKeyInfo,
+	{ cipherKey, iv, macKey }: MediaDecryptionKeyInfo,
 	{ startByte, endByte, options }: MediaDownloadOptions = {}
 ) => {
 	let bytesFetched = 0
@@ -689,6 +699,9 @@ export const downloadEncryptedContent = async (
 
 	let aes: Crypto.Decipher
 
+	const isRangeDownload = Boolean(startByte || endByte)
+	const hmac = !isRangeDownload && macKey ? Crypto.createHmac('sha256', macKey).update(iv) : undefined
+
 	const pushBytes = (bytes: Buffer, push: (bytes: Buffer) => void) => {
 		if (startByte || endByte) {
 			const start = bytesFetched >= startByte! ? undefined : Math.max(startByte! - bytesFetched, 0)
@@ -706,7 +719,11 @@ export const downloadEncryptedContent = async (
 		transform(chunk, _, callback) {
 			let data = remainingBytes.length ? Buffer.concat([remainingBytes, chunk]) : chunk
 
-			const decryptLength = toSmallestChunkSize(data.length)
+			const reserved = hmac ? MEDIA_MAC_LENGTH : 0
+			const decryptLength = toSmallestChunkSize(Math.max(data.length - reserved, 0))
+			if (hmac && decryptLength > 0) {
+				hmac.update(data.subarray(0, decryptLength))
+			}
 			remainingBytes = data.slice(decryptLength)
 			data = data.slice(0, decryptLength)
 
@@ -734,6 +751,18 @@ export const downloadEncryptedContent = async (
 		},
 		final(callback) {
 			try {
+				if (hmac) {
+					if (remainingBytes.length !== MEDIA_MAC_LENGTH) {
+						throw new Boom('Media file is truncated or malformed', { statusCode: 400 })
+					}
+					const expectedMac = hmac.digest().subarray(0, MEDIA_MAC_LENGTH)
+					if (!Crypto.timingSafeEqual(expectedMac, remainingBytes)) {
+						throw new Boom('Media MAC mismatch', { statusCode: 400 })
+					}
+					if (!aes) {
+						throw new Boom('Media file is empty', { statusCode: 400 })
+					}
+				}
 				pushBytes(aes.final(), b => this.push(b))
 				callback()
 			} catch (error: any) {
