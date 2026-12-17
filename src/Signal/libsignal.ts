@@ -47,6 +47,9 @@ function extractIdentityFromPkmsg(ciphertext: Uint8Array): Uint8Array | undefine
 	}
 }
 
+export const isValidSenderKeyGroupId = (groupId: unknown): groupId is string =>
+	typeof groupId === 'string' && /^(?:\d+(?:-\d+)?@g\.us|(?:status|\d+)@broadcast)$/.test(groupId)
+
 export function makeLibSignalRepository(
 	auth: SignalAuthState,
 	logger: ILogger,
@@ -86,8 +89,8 @@ export function makeLibSignalRepository(
 		},
 		async processSenderKeyDistributionMessage({ item, authorJid }) {
 			const builder = new GroupSessionBuilder(storage)
-			if (!item.groupId) {
-				throw new Error('Group ID is required for sender key distribution message')
+			if (!isValidSenderKeyGroupId(item.groupId)) {
+				throw new Error('Invalid group ID in sender key distribution message')
 			}
 
 			const senderName = jidToSignalSenderKeyName(item.groupId, authorJid)
