@@ -135,6 +135,11 @@ export const makeSocket = (config: SocketConfig) => {
 
 	const ws = new WebSocketClient(url, config)
 
+	const logListenerError = (err: unknown, event: string | symbol) => {
+		logger.error({ err, event: String(event) }, 'error in handling received frame')
+	}
+	ws.onListenerError = logListenerError
+
 	ws.connect()
 
 	const sendPromise = promisify(ws.send)
@@ -589,43 +594,68 @@ export const makeSocket = (config: SocketConfig) => {
 		}
 	}
 
-	const onMessageReceived = async (data: Buffer) => {
-		await noise.decodeFrame(data, frame => {
-			// reset ping timeout
-			lastDateRecv = new Date()
+	const emitFrameEvent = (event: string, frame: Uint8Array | BinaryNode) => {
+		try {
+			return ws.emit(event, frame)
+		} catch (err) {
+			logListenerError(err, event)
+			return true
+		}
+	}
 
-			let anyTriggered = false
+	const handleFrame = (frame: Uint8Array | BinaryNode) => {
+		// reset ping timeout
+		lastDateRecv = new Date()
 
-			anyTriggered = ws.emit('frame', frame)
-			// if it's a binary node
-			if (!(frame instanceof Uint8Array)) {
-				const msgId = frame.attrs.id
+		let anyTriggered = false
 
-				if (logger.level === 'trace') {
-					logger.trace({ xml: binaryNodeToString(frame), msg: 'recv xml' })
-				}
+		anyTriggered = emitFrameEvent('frame', frame)
+		// if it's a binary node
+		if (!(frame instanceof Uint8Array)) {
+			const msgId = frame.attrs.id
 
-				/* Check if this is a response to a message we sent */
-				anyTriggered = ws.emit(`${DEF_TAG_PREFIX}${msgId}`, frame) || anyTriggered
-				/* Check if this is a response to a message we are expecting */
-				const l0 = frame.tag
-				const l1 = frame.attrs || {}
-				const l2 = Array.isArray(frame.content) ? frame.content[0]?.tag : ''
-
-				for (const key of Object.keys(l1)) {
-					anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]},${l2}`, frame) || anyTriggered
-					anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]}`, frame) || anyTriggered
-					anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},${key}`, frame) || anyTriggered
-				}
-
-				anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},,${l2}`, frame) || anyTriggered
-				anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0}`, frame) || anyTriggered
-
-				if (!anyTriggered && logger.level === 'debug') {
-					logger.debug({ unhandled: true, msgId, fromMe: false, frame }, 'communication recv')
-				}
+			if (logger.level === 'trace') {
+				logger.trace({ xml: binaryNodeToString(frame), msg: 'recv xml' })
 			}
-		})
+
+			/* Check if this is a response to a message we sent */
+			anyTriggered = emitFrameEvent(`${DEF_TAG_PREFIX}${msgId}`, frame) || anyTriggered
+			/* Check if this is a response to a message we are expecting */
+			const l0 = frame.tag
+			const l1 = frame.attrs || {}
+			const l2 = Array.isArray(frame.content) ? frame.content[0]?.tag : ''
+
+			for (const key of Object.keys(l1)) {
+				anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]},${l2}`, frame) || anyTriggered
+				anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]}`, frame) || anyTriggered
+				anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},${key}`, frame) || anyTriggered
+			}
+
+			anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},,${l2}`, frame) || anyTriggered
+			anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0}`, frame) || anyTriggered
+
+			if (!anyTriggered && logger.level === 'debug') {
+				logger.debug({ unhandled: true, msgId, fromMe: false, frame }, 'communication recv')
+			}
+		}
+	}
+
+	const onMessageReceived = async (data: Buffer) => {
+		try {
+			await noise.decodeFrame(data, frame => {
+				try {
+					handleFrame(frame)
+				} catch (err) {
+					logger.error(
+						{ err, tag: frame instanceof Uint8Array ? undefined : frame.tag },
+						'error in handling received frame'
+					)
+				}
+			})
+		} catch (err) {
+			logger.error({ err }, 'error in decoding frame')
+			void end(err instanceof Error ? err : new Error(String(err))).catch(() => undefined)
+		}
 	}
 
 	const end = async (error: Error | undefined) => {
