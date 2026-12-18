@@ -525,9 +525,13 @@ export const createRedisAuthStore = (
 
 export const useRedisAuthState = async (options: AuthStateOptions = {}): Promise<AuthenticationStateResult> => {
 	const mod = await lazyLoad('redis')
-	const createClient = mod['createClient'] as (opts?: { url?: string }) => RedisClientLike
+	const createClient = mod['createClient'] as (opts?: RedisCreateClientOptions) => RedisClientLike
 	const prefix = `${options.table ?? 'furina:auth'}:`
-	const client = createClient({ url: options.url })
+	const client = createClient({
+		url: options.url,
+		RESP: 2,
+		commandOptions: { timeout: 30_000 }
+	})
 	const close = closeOnce(async () => {
 		if (client.isOpen !== false) await client.quit()
 	})
@@ -564,6 +568,12 @@ interface MongoClientLike {
 	connect: () => Promise<void>
 	db: (name: string) => { collection: (name: string) => unknown }
 	close: () => Promise<void>
+}
+
+type RedisCreateClientOptions = {
+	url?: string
+	RESP?: 2 | 3
+	commandOptions?: { timeout?: number }
 }
 
 interface RedisClientLike {
