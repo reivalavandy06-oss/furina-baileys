@@ -285,6 +285,21 @@ export async function getAudioDuration(buffer: Buffer | string | Readable) {
 	return metadata.format.duration
 }
 
+type DecodedAudio = {
+	channelData?: Float32Array[]
+	getChannelData?: (channel: number) => Float32Array
+}
+
+const firstChannelData = (audio: DecodedAudio): Float32Array => {
+	if (typeof audio.getChannelData === 'function') {
+		return audio.getChannelData(0)
+	}
+	if (Array.isArray(audio.channelData) && audio.channelData[0]) {
+		return audio.channelData[0]
+	}
+	throw new Boom('Decoded audio has no channel data', { statusCode: 400 })
+}
+
 /**
   referenced from and modifying https://github.com/wppconnect-team/wa-js/blob/main/src/chat/functions/prepareAudioWaveform.ts
  */
@@ -304,7 +319,7 @@ export async function getAudioWaveform(buffer: Buffer | string | Readable, logge
 
 		const audioBuffer = await decoder(audioData)
 
-		const rawData = audioBuffer.getChannelData(0) // We only need to work with one channel of data
+		const rawData = firstChannelData(audioBuffer)
 		const samples = 64 // Number of samples we want to have in our final data set
 		const blockSize = Math.floor(rawData.length / samples) // the number of samples in each subdivision
 		const filteredData: number[] = []
@@ -312,7 +327,7 @@ export async function getAudioWaveform(buffer: Buffer | string | Readable, logge
 			const blockStart = blockSize * i // the location of the first sample in the block
 			let sum = 0
 			for (let j = 0; j < blockSize; j++) {
-				sum = sum + Math.abs(rawData[blockStart + j]) // find the sum of all the samples in the block
+				sum = sum + Math.abs(rawData[blockStart + j] ?? 0) // find the sum of all the samples in the block
 			}
 
 			filteredData.push(sum / blockSize) // divide the sum by the block size to get the average

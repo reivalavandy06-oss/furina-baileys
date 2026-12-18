@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals'
 import * as fs from 'fs'
 import * as http from 'http'
 import { Agent } from 'https'
@@ -11,6 +12,7 @@ import {
 	extractImageThumb,
 	extractVideoThumb,
 	generateProfilePicture,
+	getAudioWaveform,
 	getWAUploadToServer,
 	type UploadParams,
 	uploadWithNodeHttp
@@ -540,5 +542,73 @@ describe('jimp 2 image helpers', () => {
 		expect(Buffer.isBuffer(result.img)).toBe(true)
 		expect(result.img.length).toBeGreaterThan(2)
 		expect(result.img.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
+	})
+})
+
+describe('getAudioWaveform audio-decode compatibility', () => {
+	type DecodedAudioMock = {
+		channelData?: Float32Array[]
+		sampleRate?: number
+		getChannelData?: (channel: number) => Float32Array
+	}
+
+	let decodedAudio: DecodedAudioMock = {}
+	const decodeMock = jest.fn(async () => decodedAudio)
+
+	jest.unstable_mockModule(
+		'audio-decode',
+		() => ({
+			default: decodeMock
+		}),
+		{ virtual: true }
+	)
+
+	beforeEach(() => {
+		decodeMock.mockClear()
+		decodedAudio = {}
+	})
+
+	it('uses getChannelData from AudioBuffer v2', async () => {
+		const channel = Float32Array.from({ length: 256 }, (_, i) => (i % 2 === 0 ? 0.5 : -0.5))
+		const getChannelData = jest.fn(() => channel)
+		decodedAudio = { getChannelData }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'))
+
+		expect(getChannelData).toHaveBeenCalledWith(0)
+		expect(waveform).toBeInstanceOf(Uint8Array)
+		expect(waveform?.length).toBe(64)
+		expect(waveform?.every(v => v === 100)).toBe(true)
+	})
+
+	it('uses channelData from plain object v3', async () => {
+		const channel = new Float32Array(256).fill(0.25)
+		decodedAudio = { channelData: [channel], sampleRate: 48000 }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'))
+
+		expect(waveform).toBeInstanceOf(Uint8Array)
+		expect(waveform?.length).toBe(64)
+		expect(waveform?.every(v => v === 100)).toBe(true)
+	})
+
+	it('logs Boom 400 error and returns undefined when audio has no channel data', async () => {
+		const debug = jest.fn()
+		decodedAudio = { sampleRate: 48000 }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'), { ...createLogger(), debug })
+
+		expect(waveform).toBeUndefined()
+		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Decoded audio has no channel data'))
+	})
+
+	it('logs Boom 400 error and returns undefined when channelData[0] is missing', async () => {
+		const debug = jest.fn()
+		decodedAudio = { channelData: [], sampleRate: 48000 }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'), { ...createLogger(), debug })
+
+		expect(waveform).toBeUndefined()
+		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Decoded audio has no channel data'))
 	})
 })
