@@ -1,4 +1,6 @@
 import { rm } from 'fs/promises'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { Buffer } from 'buffer'
 import type { AuthStore, KeyPair } from '../../../Types'
 import { BufferJSON } from '../../../Utils/generics'
@@ -15,7 +17,8 @@ import { createNekoDBAuthStore } from '../../../Utils/auth/nekodb-auth'
 import { makeFakeMongoCollection, makeFakeNekoDB, makeFakePostgres, makeFakeRedis, makeFakeSqlite } from './mock-stores'
 
 let seq = 0
-const tmpFolder = () => `/tmp/furina-conformance-${process.pid}-${++seq}-${Math.random().toString(36).slice(2, 6)}`
+const tmpFolder = () =>
+	join(tmpdir(), `furina-conformance-${process.pid}-${++seq}-${Math.random().toString(36).slice(2, 6)}`)
 
 const parse = <T>(raw: string | null | undefined): T => JSON.parse(String(raw), BufferJSON.reviver) as T
 
