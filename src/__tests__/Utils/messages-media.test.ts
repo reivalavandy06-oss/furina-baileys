@@ -8,7 +8,9 @@ import type { MediaConnInfo, SocketConfig } from '../../Types'
 import type { ILogger } from '../../Utils/logger'
 import {
 	encryptedStream,
+	extractImageThumb,
 	extractVideoThumb,
+	generateProfilePicture,
 	getWAUploadToServer,
 	type UploadParams,
 	uploadWithNodeHttp
@@ -514,5 +516,29 @@ describe('extractVideoThumb input validation', () => {
 
 	it('rejects non-positive width', async () => {
 		await expect(extractVideoThumb('in.mp4', 'out.jpg', '00:00:00', { width: 0, height: 32 })).rejects.toThrow()
+	})
+})
+
+describe('jimp 2 image helpers', () => {
+	const tinyPng = Buffer.from(
+		'iVBORw0KGgoAAAANSUhEUgAAAAIAAAADAQMAAACDJEzCAAAAA1BMVEX/AAAZ4gk3AAAACklEQVR4AWMAAwAABgABeV6XjwAAAABJRU5ErkJggg==',
+		'base64'
+	)
+
+	it('extractImageThumb returns JPEG bytes and original dimensions', async () => {
+		const result = await extractImageThumb(tinyPng, 4)
+
+		expect(result.original).toEqual({ width: 2, height: 3 })
+		expect(Buffer.isBuffer(result.buffer)).toBe(true)
+		expect(result.buffer.length).toBeGreaterThan(2)
+		expect(result.buffer.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
+	})
+
+	it('generateProfilePicture returns a JPEG buffer', async () => {
+		const result = await generateProfilePicture(tinyPng, { width: 4, height: 4 })
+
+		expect(Buffer.isBuffer(result.img)).toBe(true)
+		expect(result.img.length).toBeGreaterThan(2)
+		expect(result.img.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
 	})
 })
