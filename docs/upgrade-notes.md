@@ -8,6 +8,32 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## 1.8.0-furina-rc.5 — Security hardening, dependency, dan kompatibilitas
+
+- Security: rantai sertifikat Noise diverifikasi penuh (intermediate dan leaf
+  issuer/signature) dan leaf key diikat ke server static key; `Curve.verify`
+  menolak signature invalid; retry cache hanya berisi pesan yang dikirim device
+  ini; host/directPath media divalidasi, MAC trailer full download diverifikasi,
+  dan error stream diteruskan ke caller; stanza handler diisolasi; link preview
+  memakai fetcher public-only dengan redirect tervalidasi, header credential
+  dibatasi ke origin awal, thumbnail memakai fetcher aman, dan `proxyUrl`
+  ditolak eksplisit; sender key group id divalidasi; libsignal 6.0.1 menutup
+  logging session key material.
+- Dependency: jimp 2 (peer `^1.6.1 || ^2.3.1`), audio-decode 3 (peer
+  `^2.1.3 || ^3.12.0`), better-sqlite3 peer `^13.2.0`, link-preview-js 6, serta
+  p-queue 10, ESLint 10, Prettier 3.10.3, @types/node 22, protobufjs 8,
+  music-metadata 13, dan @hapi/boom 10.
+- Redis: `useRedisAuthState` mengirim options eksplisit `RESP: 2` dan
+  `commandOptions.timeout: 30_000`. Ini mempertahankan perilaku protocol dan
+  tidak mewarisi default redis 6. Peer `redis` tetap `^5.0.0`; redis 6 dan
+  mongodb 7 belum diuji live dan peer range keduanya belum dinaikkan.
+- Sound sticker tetap hanya menerima Ogg Opus; MP4/M4A ditolak Boom 400 sebelum
+  upload dan playback MP4/M4A tidak didukung.
+- Test: timeout global Jest 30 detik; timeout test fsync/integration disesuaikan
+  dan fixture conformance auth memakai `os.tmpdir()`.
+- Batas: upstream base tetap `v7.0.0-rc14`; libsignal 7 belum dipakai dan
+  sinkronisasi upstream 7.2.3 belum dilakukan.
+
 ## 1.8.0-furina-rc.4 — StickerAudio dan Sound Sticker Ogg-only
 
 - StickerAudio (experimental): schema `WAProto`, normalisasi receive, dan pengiriman

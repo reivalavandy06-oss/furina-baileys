@@ -2,12 +2,32 @@
 
 ## Unreleased
 
-### Security
+## 1.8.0-furina-rc.5 - 2026-12-18
 
-- Retry receipt tidak lagi dapat memicu pengiriman ulang pesan yang diterima.
-  Cache retry sekarang hanya berisi pesan yang dikirim device ini.
-  Konsumen yang mengimplementasikan getMessage harus hanya mengembalikan
-  pesan milik akun sendiri.
+### Security
+- Noise certificate chain diverifikasi penuh (intermediate dan leaf issuer/signature) dan leaf key diikat ke server static key; detail sertifikat malformed ditolak Boom 400.
+- `Curve.verify` sekarang mengembalikan hasil verifikasi signature sehingga signature invalid ditolak.
+- Retry receipt tidak lagi mengirim ulang pesan yang diterima. Cache retry sekarang hanya berisi pesan yang dikirim device ini. Konsumen yang mengimplementasikan `getMessage` harus hanya mengembalikan pesan milik akun sendiri.
+- Media download: host HTTPS `*.whatsapp.net` dan `directPath` divalidasi; MAC trailer 10-byte diverifikasi untuk full download (range download tidak dapat diverifikasi) dan media truncated/tampered ditolak; error stream diteruskan ke caller melalui `pipeline` dan request signal diteruskan ke `fetch`.
+- Stanza handler diisolasi agar satu listener async gagal tidak mematikan socket; empty chatstate dijaga dan decode error tetap fatal.
+- Link preview memakai fetcher public-only untuk halaman dan thumbnail, redirect tervalidasi, header credential dibatasi ke origin awal, dan thumbnail memakai fetcher aman dengan bytes diteruskan ke media preparation.
+- `proxyUrl` pada link preview ditolak eksplisit dengan Boom 400, tidak lagi diabaikan diam-diam.
+- Sender key group id divalidasi (group/broadcast JID well-formed) sebelum menyentuh auth store.
+- libsignal 6.0.1 menutup logging session key material ke stdout.
+- Catat batas: redis 6 dan mongodb 7 belum diuji live; peer range keduanya belum dinaikkan. libsignal 7 belum dipakai dan sinkronisasi upstream 7.2.3 belum dilakukan.
+
+### Changed
+- jimp 2 didukung (peer `^1.6.1 || ^2.3.1`); `extractImageThumb` menerima kedua bentuk runtime export Jimp.
+- audio-decode 3 didukung (`channelData` plain object v3 dan AudioBuffer v2 `getChannelData()`), peer `^2.1.3 || ^3.12.0`.
+- Redis client options eksplisit: `RESP: 2` dan `commandOptions.timeout: 30_000` untuk mempertahankan perilaku protocol dan tidak mewarisi default redis 6; peer `redis` tetap `^5.0.0`.
+- better-sqlite3 peer diselaraskan ke `^13.2.0` setelah integrasi native 13.2.0 terverifikasi; `link-preview-js` dinaikkan ke 6.0.1 (peer `^6.0.1`).
+- Major tooling: p-queue 10, ESLint 10, Prettier 3.10.3, @types/node 22, protobufjs 8, music-metadata 13, @hapi/boom 10.
+- Sound sticker `{ sticker, sound }` hanya menerima Ogg Opus; MP4/M4A ditolak Boom 400 sebelum upload. Playback MP4/M4A tidak didukung.
+- Test timeout global 30 detik; timeout test fsync/integration disesuaikan dan fixture conformance auth memakai `os.tmpdir()`.
+
+### Documentation
+- StickerAudio wire/implementation verification, termasuk batas playback Ogg vs MP4/M4A, hasil user-reported, receipt/stanza yang belum tertangkap, dan error session `Bad MAC` yang masih terbuka.
+- Aturan impact analysis ditambahkan di `AGENTS.md`.
 
 ## 1.8.0-furina-rc.4 - 2026-12-15
 

@@ -15,7 +15,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
   <a href="package.json"><img alt="Dual CJS/ESM" src="https://img.shields.io/badge/module-dual%20CJS%2FESM-brightgreen.svg"></a>
 </p>
 
-<p align="center"><code>v1.8.0-furina-rc.4</code> · Upstream Base: <code>WhiskeySockets/Baileys v7.0.0-rc14</code> · <code>Node.js >= 22.0.0</code></p>
+<p align="center"><code>v1.8.0-furina-rc.5</code> · Upstream Base: <code>WhiskeySockets/Baileys v7.0.0-rc14</code> · <code>Node.js >= 22.0.0</code></p>
 
 > [!CAUTION]
 > **Breaking changes:** Baileys v7 (`7.0.0-rc14`) memperkenalkan perubahan besar pada koneksi,
@@ -70,7 +70,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
 
 ### Informasi Versi & Basis Fork
 
-- **Versi Paket Fork:** `@vanzzz/furina-baileys@1.8.0-furina-rc.4` (output dual CommonJS & ESM, TypeScript 5.9).
+- **Versi Paket Fork:** `@vanzzz/furina-baileys@1.8.0-furina-rc.5` (output dual CommonJS & ESM, TypeScript 5.9).
 - **Titik & Asal Fork Upstream:** Di-fork dari repositori resmi [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) pada tag rilis **[v7.0.0-rc14](https://github.com/WhiskeySockets/Baileys/releases/tag/v7.0.0-rc14)** (commit sinkronisasi `7e7b075`), yaitu rilis kandidat ke-14 dari generasi Baileys v7 yang menjadi titik potong terakhir sebelum pengembangan mandiri fork ini.
 - **Karakteristik Basis `v7.0.0-rc14`:** Merombak protokol WhatsApp Web ke arsitektur Baileys v7 dengan dukungan identitas ganda LID (`@lid`) dan PN (`@s.whatsapp.net`) lewat `remoteJidAlt`, pembaruan skema protobuf `WAProto`, mekanisme *Trusted Contact token* (`tctoken`), serta penyesuaian siklus sinkronisasi *App State* dan *Auth State*.
 - **Syarat Runtime Fork:** `Node.js >= 22.0.0` (Node.js 20 sudah End-of-Life; menggunakan dependensi murni JavaScript tanpa kompilasi native wajib sehingga ringan dijalankan di VPS maupun Termux Android).
