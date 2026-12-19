@@ -249,7 +249,7 @@ export class MessageBuilder {
     if (this._buttons.length > 0) {
       const interactive: proto.Message.IInteractiveMessage = {
         body: { text: this._content.text || this._content.caption || '' },
-        nativeFlowMessage: { buttons: this._buttons.map(toNativeButton) },
+        nativeFlowMessage: { buttons: this._buttons.map(toNativeButton), messageVersion: 1 },
         contextInfo: Object.keys(this._contextInfo).length > 0 ? this._contextInfo : undefined,
       }
       return { content: { interactiveMessage: interactive }, options: this._options, requiresRelay: true }

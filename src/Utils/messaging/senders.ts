@@ -50,6 +50,7 @@ export async function sendButton(
 		body: { text: opts.text },
 		nativeFlowMessage: {
                         buttons,
+			messageVersion: 1,
                         ...(Object.keys(params).length ? { messageParamsJson: J(params) } : {}),
                 },
 	}

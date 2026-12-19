@@ -30,23 +30,44 @@ const nativeFlowNode = (nodes: BinaryNode[]): BinaryNode => {
 }
 
 describe('buildButtonNodes native flow names', () => {
-	it.each(['quick_reply', 'cta_url', 'cta_call', 'cta_copy'])(
-		'derives %s from the first button without the legacy v attribute',
-		name => {
-			const nodes = buildButtonNodes([button(name)], DM_JID)
-			const flow = nativeFlowNode(nodes)
+	it('keeps quick_reply on the mixed flow with version 9', () => {
+		const nodes = buildButtonNodes([button('quick_reply')], DM_JID)
 
-			expect(bizNode(nodes).attrs).toEqual({})
-			expect(flow.attrs.name).toBe(name)
-			expect(flow.attrs.v).toBeUndefined()
-		}
-	)
+		expect(bizNode(nodes).attrs).toEqual({})
+		expect(interactiveNode(nodes).attrs).toEqual({ type: 'native_flow', v: '1' })
+		expect(nativeFlowNode(nodes).attrs).toEqual({ v: '9', name: 'mixed' })
+	})
+
+	it.each(['cta_url', 'cta_call', 'cta_copy'])('uses version 2 and %s for a single named flow', name => {
+		const nodes = buildButtonNodes([button(name)], DM_JID)
+
+		expect(bizNode(nodes).attrs).toEqual({})
+		expect(nativeFlowNode(nodes).attrs).toEqual({ v: '2', name })
+	})
 
 	it('falls back to mixed for an unknown first button', () => {
 		const flow = nativeFlowNode(buildButtonNodes([button('foo')], DM_JID))
 
-		expect(flow.attrs).toEqual({ name: 'mixed' })
-		expect(flow.attrs.v).toBeUndefined()
+		expect(flow.attrs).toEqual({ v: '9', name: 'mixed' })
+	})
+
+	it('uses mixed when quick_reply is combined with a CTA flow', () => {
+		const flow = nativeFlowNode(buildButtonNodes([button('quick_reply'), button('cta_url')], DM_JID))
+
+		expect(flow.attrs).toEqual({ v: '9', name: 'mixed' })
+	})
+
+	it('uses the first named flow when all buttons are supported CTA flows', () => {
+		const flow = nativeFlowNode(buildButtonNodes([button('cta_url'), button('cta_call')], DM_JID))
+
+		expect(flow.attrs).toEqual({ v: '2', name: 'cta_url' })
+	})
+
+	it('falls back to mixed when there are more than three CTA flows', () => {
+		const buttons = Array.from({ length: 4 }, () => button('cta_url'))
+		const flow = nativeFlowNode(buildButtonNodes(buttons, DM_JID))
+
+		expect(flow.attrs).toEqual({ v: '9', name: 'mixed' })
 	})
 
 	it('adds only the biz node for a group JID', () => {
@@ -55,25 +76,35 @@ describe('buildButtonNodes native flow names', () => {
 		expect(nodes.map(n => n.tag)).toEqual(['biz'])
 	})
 
-	it('adds the biz and bot nodes for a DM JID', () => {
+	it('adds only the biz node for a DM JID on the general path', () => {
 		const nodes = buildButtonNodes([button('quick_reply')], DM_JID)
 
-		expect(nodes.map(n => n.tag)).toEqual(['biz', 'bot'])
-		expect(nodes.find(n => n.tag === 'bot')).toEqual({ tag: 'bot', attrs: { biz_bot: '1' } })
+		expect(nodes.map(n => n.tag)).toEqual(['biz'])
+		expect(nodes.find(n => n.tag === 'bot')).toBeUndefined()
 	})
 
-	it('keeps the review_and_pay branch unchanged', () => {
+	it('keeps the review_and_pay branch unchanged including the DM bot node', () => {
 		const nodes = buildButtonNodes([button('review_and_pay')], DM_JID)
 
+		expect(nodes.map(n => n.tag)).toEqual(['biz', 'bot'])
 		expect(bizNode(nodes).attrs).toEqual({ native_flow_name: 'order_details' })
 		expect(interactiveNode(nodes).attrs).toEqual({ type: 'native_flow', v: '1' })
 		expect(nativeFlowNode(nodes).attrs).toEqual({ v: '2', name: 'review_and_pay' })
 	})
 
-	it('keeps the SPECIAL_V2 branch unchanged', () => {
+	it('keeps the SPECIAL_V2 branch unchanged including the DM bot node', () => {
 		const nodes = buildButtonNodes([button('cta_catalog')], DM_JID)
 
+		expect(nodes.map(n => n.tag)).toEqual(['biz', 'bot'])
 		expect(bizNode(nodes).attrs).toEqual({})
 		expect(nativeFlowNode(nodes).attrs).toEqual({ v: '2', name: 'cta_catalog' })
+	})
+
+	it('keeps the payment_info branch unchanged including the DM bot node', () => {
+		const nodes = buildButtonNodes([button('payment_info')], DM_JID)
+
+		expect(nodes.map(n => n.tag)).toEqual(['biz', 'bot'])
+		expect(bizNode(nodes).attrs).toEqual({})
+		expect(nativeFlowNode(nodes).attrs).toEqual({ name: 'payment_info' })
 	})
 })
