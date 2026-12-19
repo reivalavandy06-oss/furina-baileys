@@ -104,6 +104,18 @@ export function toNativeButton(b: FurinaButton): NativeButton {
 // Group nggak butuh node bot.
 const SPECIAL_V2 = ['mpm', 'cta_catalog', 'send_location', 'call_permission_request', 'wa_payment_transaction_details', 'automated_greeting_message_view_catalog']
 
+const BUTTON_NAME_TO_NATIVE_FLOW: Record<string, string> = {
+	quick_reply: 'quick_reply',
+	cta_url: 'cta_url',
+	cta_call: 'cta_call',
+	cta_copy: 'cta_copy',
+	review_and_pay: 'order_details',
+	payment_info: 'payment_info',
+	call_permission_request: 'call_permission_request',
+	cta_catalog: 'catalog_message'
+}
+const MIXED_NATIVE_FLOW = 'mixed'
+
 export function buildButtonNodes(buttons: NativeButton[], jid: string): BinaryNode[] {
 	const first = buttons[0]?.name ?? ''
 	let bizAttrs: Record<string, string> = {}
@@ -115,7 +127,8 @@ export function buildButtonNodes(buttons: NativeButton[], jid: string): BinaryNo
 	} else if (SPECIAL_V2.includes(first)) {
 		nativeFlow = { tag: 'native_flow', attrs: { v: '2', name: first } }
 	} else {
-		nativeFlow = { tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }
+		const nativeFlowName = BUTTON_NAME_TO_NATIVE_FLOW[first] ?? MIXED_NATIVE_FLOW
+		nativeFlow = { tag: 'native_flow', attrs: { name: nativeFlowName } }
 	}
 
 	const nodes: BinaryNode[] = [
