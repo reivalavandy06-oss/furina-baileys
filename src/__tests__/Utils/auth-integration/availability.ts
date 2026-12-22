@@ -4,6 +4,9 @@ import { join } from 'path'
 
 export type BackendName = 'mongodb' | 'nekodb' | 'sqlite' | 'redis'
 const LOOPBACK_HOSTS = ['127.0.0.1', 'localhost', '[::1]', '::1']
+// Atlas Free clusters cap database names at 38 bytes; keep every per-run
+// namespace inside that limit even when a caller supplies a long prefix.
+const MONGODB_NAMESPACE_BYTES = 38
 export interface Readiness {
 	available: true
 	isolation: 'loopback' | 'isolated'
@@ -86,9 +89,15 @@ export const createBackendChecks = (env: NodeJS.ProcessEnv = process.env, load: 
 		const local = LOOPBACK_HOSTS.includes(endpoint.hostname)
 		const remote = env.FURINA_TEST_ALLOW_REMOTE_MONGODB === '1' || env.FURINA_TEST_ALLOW_REMOTE_MONGODB === 'true'
 		if (!local && !remote) return blocked(driver, 'MongoDB endpoint requires an explicit isolated-instance opt-in')
-		const prefix = env.FURINA_TEST_MONGODB_PREFIX ?? 'furina_it'
-		if (!/^[A-Za-z0-9_-]{1,24}$/.test(prefix)) return blocked(driver, 'Invalid MongoDB test namespace prefix')
-		return ready(`${prefix}_${run.replace(/-/g, '')}`, local ? 'loopback' : 'isolated')
+		const runId = run.replace(/-/g, '')
+		const configuredPrefix = env.FURINA_TEST_MONGODB_PREFIX ?? 'fuit'
+		if (!/^[A-Za-z0-9_-]{1,24}$/.test(configuredPrefix))
+			return blocked(driver, 'Invalid MongoDB test namespace prefix')
+		const prefix = configuredPrefix.slice(0, Math.max(1, MONGODB_NAMESPACE_BYTES - 1 - runId.length))
+		const namespace = `${prefix}_${runId}`
+		if (Buffer.byteLength(namespace) > MONGODB_NAMESPACE_BYTES)
+			return blocked(driver, 'MongoDB test namespace is too long')
+		return ready(namespace, local ? 'loopback' : 'isolated')
 	}
 	const nekodb = async (): Promise<BackendCheck> => {
 		const driver = await hasDriver('@nekodb/client')

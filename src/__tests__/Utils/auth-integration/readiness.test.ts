@@ -38,6 +38,34 @@ describe('integration readiness with test doubles', () => {
 			expect(await checks.mongodb()).toMatchObject({ available: false })
 		}
 	)
+	it('keeps the default MongoDB namespace within the 38-byte Atlas limit', async () => {
+		const checks = createBackendChecks(config, async () => ({}))
+		const check = await checks.mongodb()
+
+		expect(check.available).toBe(true)
+		if (!check.available) throw new Error('unexpected blocker')
+		expect(check.namespace).toMatch(/^fuit_[0-9a-f]{32}$/)
+		expect(Buffer.byteLength(check.namespace)).toBeLessThanOrEqual(38)
+	})
+	it('caps a long MongoDB prefix so the namespace stays within the 38-byte Atlas limit', async () => {
+		const checks = createBackendChecks(
+			{ ...config, FURINA_TEST_MONGODB_PREFIX: 'a'.repeat(24) },
+			async () => ({})
+		)
+		const check = await checks.mongodb()
+
+		expect(check.available).toBe(true)
+		if (!check.available) throw new Error('unexpected blocker')
+		expect(check.namespace.startsWith('aaaaa_')).toBe(true)
+		expect(Buffer.byteLength(check.namespace)).toBe(38)
+	})
+	it('validates the whole MongoDB prefix before capping it', async () => {
+		const checks = createBackendChecks(
+			{ ...config, FURINA_TEST_MONGODB_PREFIX: 'abcde.bad' },
+			async () => ({})
+		)
+		expect(await checks.mongodb()).toMatchObject({ available: false })
+	})
 	it('rejects glob prefixes and a false Neko isolation assertion', async () => {
 		const checks = createBackendChecks(
 			{

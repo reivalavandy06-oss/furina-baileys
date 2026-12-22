@@ -40,7 +40,7 @@ mencakup unit regression helpers harness. Tidak ada kebutuhan backend bagi unit.
 |---|---|---|
 | SQLite | `better-sqlite3`; optional `FURINA_TEST_SQLITE_DIR` sebagai base directory | Child directory UUID privat per context; hashed file per logical session; tabel tetap `furina_auth` |
 | Redis | `redis` + `FURINA_TEST_REDIS_URL` dengan protocol redis/rediss | UUID prefix stabil per context, hash session; reopen memakai prefix sama |
-| MongoDB | `mongodb` + `FURINA_TEST_MONGODB_URL` dengan protocol mongodb/mongodb+srv | Database UUID per context, collection hash per logical session; cleanup hanya collection yang dibuat harness |
+| MongoDB | `mongodb` + `FURINA_TEST_MONGODB_URL` dengan protocol mongodb/mongodb+srv | Database UUID per context (maks. 38 byte), collection hash per logical session; cleanup hanya collection yang dibuat harness |
 | NekoDB | `@nekodb/client` + `FURINA_TEST_NEKODB_HOST`, `FURINA_TEST_NEKODB_USERNAME`, `FURINA_TEST_NEKODB_PASSWORD`, `FURINA_TEST_NEKODB_TEST_INSTANCE=1` atau `true` | Collection prefix UUID + hash session; foreign collections tidak dibersihkan |
 
 Redis menerima loopback atau remote dengan
@@ -49,8 +49,13 @@ dengan `FURINA_TEST_ALLOW_REMOTE_MONGODB=1`/`true`. Loopback bukan bukti instanc
 nonproduksi: caller tetap wajib memilih endpoint test. Optional
 `FURINA_TEST_REDIS_PREFIX` tidak boleh mengandung glob/control characters.
 Optional `FURINA_TEST_MONGODB_PREFIX` hanya boleh `A-Z`, `a-z`, `0-9`, `_`, atau
-`-` (maksimal 24 karakter). Cleanup Redis memakai prefix literal yang sama,
-menyaring hasil KEYS dengan startsWith sebelum DEL. Tidak memakai
+`-` (maksimal 24 karakter). Default-nya `fuit`; harness memakai maksimal 5
+karakter pertama dari prefix agar nama database `${prefix}_${run}` tidak
+melebihi 38 byte (batas database Atlas Free cluster; MongoDB umumnya 63 byte).
+Sisa 32 karakter adalah run ID hex per context. Validasi karakter dilakukan pada
+prefix penuh sebelum pemotongan; prefix yang lebih panjang dipotong, bukan
+ditolak, supaya konfigurasi lama tetap berjalan. Cleanup Redis memakai prefix
+literal yang sama, menyaring hasil KEYS dengan startsWith sebelum DEL. Tidak memakai
 FLUSHDB/FLUSHALL. Cleanup MongoDB memakai `deleteMany({})` pada collection yang
 dibuat harness, bukan drop database. Optional `FURINA_TEST_NEKODB_NAMESPACE`
 adalah **prefix**, bukan nama collection existing yang akan dikosongkan. Flags
