@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+- buildButtonNodes() jalur umum selalu memakai interactive native_flow
+  v9 mixed untuk semua flow standar, selaras Baileys 7.3.0; jalur v2
+  named flow dihapus dari jalur umum. Cabang review_and_pay, SPECIAL_V2,
+  payment_info, dan node bot khusus tidak berubah.
+
+### Documentation
+- docs/message-builder.md diperbarui: tombol standar hanya mengirim node
+  biz, bukan node bot.
+
 ## 1.8.0-furina-rc.5 - 2026-12-18
 
 ### Security

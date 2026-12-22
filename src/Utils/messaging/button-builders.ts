@@ -100,11 +100,11 @@ export function toNativeButton(b: FurinaButton): NativeButton {
 	}
 }
 
-// Node biz+bot dipertahankan untuk cabang khusus; jalur umum hanya mengirim biz.
+// Jalur umum selalu mengirim native_flow v9 mixed; node bot hanya untuk
+// cabang khusus (review_and_pay, SPECIAL_V2, payment_info) dan carousel.
 // Group nggak butuh node bot.
 const SPECIAL_V2 = ['mpm', 'cta_catalog', 'send_location', 'call_permission_request', 'wa_payment_transaction_details', 'automated_greeting_message_view_catalog']
 
-const NAMED_NATIVE_FLOWS = ['cta_url', 'cta_call', 'cta_copy']
 const MIXED_NATIVE_FLOW = 'mixed'
 
 export function buildButtonNodes(buttons: NativeButton[], jid: string): BinaryNode[] {
@@ -121,12 +121,7 @@ export function buildButtonNodes(buttons: NativeButton[], jid: string): BinaryNo
 	} else if (first === 'payment_info') {
 		nativeFlow = { tag: 'native_flow', attrs: { name: 'payment_info' } }
 	} else {
-		const allNamedFlows =
-			buttons.length > 0 && buttons.length <= 3 && buttons.every(button => NAMED_NATIVE_FLOWS.includes(button.name))
-		const useNamedFlow = NAMED_NATIVE_FLOWS.includes(first) && allNamedFlows
-		nativeFlow = useNamedFlow
-			? { tag: 'native_flow', attrs: { v: '2', name: first } }
-			: { tag: 'native_flow', attrs: { v: '9', name: MIXED_NATIVE_FLOW } }
+		nativeFlow = { tag: 'native_flow', attrs: { v: '9', name: MIXED_NATIVE_FLOW } }
 		includeBot = false
 	}
 

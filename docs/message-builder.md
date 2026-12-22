@@ -205,7 +205,7 @@ await new MessageBuilder()
   .send(sock, jid)
 ```
 
-Saat ada button, MessageBuilder otomatis pakai jalur relay + inject node bot (private chat) supaya WhatsApp render button beneran.
+Saat ada button, MessageBuilder memakai jalur relay dan menambahkan node `biz` berisi `interactive` `native_flow` v9 `mixed`. Node `bot` hanya dipakai untuk cabang khusus (payment/review/special) dan carousel, bukan untuk tombol standar.
 
 ### Image + Button (Header Media)
 
@@ -336,7 +336,7 @@ await new MessageBuilder()
 MessageBuilder otomatis pilih jalur kirim:
 
 - **Pesan biasa** (text, media, dll) → `sock.sendMessage()`
-- **Ada button** → `generateWAMessageFromContent()` + `sock.relayMessage()` + node bot
+- **Ada button** → `generateWAMessageFromContent()` + `sock.relayMessage()` + node `biz` (`native_flow` v9 `mixed`; tanpa node `bot` di jalur standar)
 - **Ada carousel** → jalur relay + node carousel
 
 User nggak perlu tau bedanya.
