@@ -125,7 +125,7 @@
     "better-sqlite3": "^13.2.0",
     "jimp": "^1.6.1 || ^2.3.1",
     "link-preview-js": "^6.0.1",
-    "mongodb": "^6.0.0",
+    "mongodb": "^6.0.0 || ^7.0.0",
     "redis": "^5.0.0",
     "saweria": "^2.0.0",
     "sharp": "*",

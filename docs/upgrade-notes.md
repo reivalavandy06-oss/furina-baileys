@@ -25,8 +25,11 @@ diubah oleh dokumen ini.
   music-metadata 13, dan @hapi/boom 10.
 - Redis: `useRedisAuthState` mengirim options eksplisit `RESP: 2` dan
   `commandOptions.timeout: 30_000`. Ini mempertahankan perilaku protocol dan
-  tidak mewarisi default redis 6. Peer `redis` tetap `^5.0.0`; redis 6 dan
-  mongodb 7 belum diuji live dan peer range keduanya belum dinaikkan.
+  tidak mewarisi default redis 6. Redis 6 masih belum diuji live; peer `redis`
+  tetap `^5.0.0`.
+- MongoDB: driver 7 sudah diuji live di Atlas dengan `mongodb@7.10.1` dan
+  namespace default `fuit` (37 byte); integration suite lulus 7/7, dan peer
+  `mongodb` sudah dinaikkan ke `^6.0.0 || ^7.0.0`.
 - Sound sticker tetap hanya menerima Ogg Opus; MP4/M4A ditolak Boom 400 sebelum
   upload dan playback MP4/M4A tidak didukung.
 - Test: timeout global Jest 30 detik; timeout test fsync/integration disesuaikan
