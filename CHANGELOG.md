@@ -9,7 +9,9 @@
   payment_info, dan node bot khusus tidak berubah.
 - Peer `mongodb` dinaikkan ke `^6.0.0 || ^7.0.0` setelah integration Atlas
   nyata dengan driver 7.10.1 dan namespace default `fuit` (37 byte) lulus 7/7.
-  Redis 6 masih pending; peer `redis` tetap `^5.0.0`.
+  Redis: client `redis@6.4.0` lulus integration 7/7 terhadap Redis server 8.0.2
+  lokal; peer `redis` diperluas ke `^5.0.0 || ^6.0.0`. Server Redis 6 belum
+  diuji terpisah.
 
 ### Documentation
 - docs/message-builder.md diperbarui: tombol standar hanya mengirim node

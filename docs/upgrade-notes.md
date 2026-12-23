@@ -25,8 +25,9 @@ diubah oleh dokumen ini.
   music-metadata 13, dan @hapi/boom 10.
 - Redis: `useRedisAuthState` mengirim options eksplisit `RESP: 2` dan
   `commandOptions.timeout: 30_000`. Ini mempertahankan perilaku protocol dan
-  tidak mewarisi default redis 6. Redis 6 masih belum diuji live; peer `redis`
-  tetap `^5.0.0`.
+  tidak mewarisi default redis 6. Client `redis@6.4.0` lulus integration 7/7
+  terhadap Redis server 8.0.2 lokal; peer `redis` diperluas ke
+  `^5.0.0 || ^6.0.0`. Server Redis 6 belum diuji terpisah.
 - MongoDB: driver 7 sudah diuji live di Atlas dengan `mongodb@7.10.1` dan
   namespace default `fuit` (37 byte); integration suite lulus 7/7, dan peer
   `mongodb` sudah dinaikkan ke `^6.0.0 || ^7.0.0`.
