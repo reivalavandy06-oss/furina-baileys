@@ -31,14 +31,21 @@ diubah oleh dokumen ini.
   round-trip (#3206), reporting token parser bounds/varint/nesting (#3208), dan
   registration id 1..16380 (#3204); export `getReportingTokenContent` additive.
   Test terkait lulus; live WhatsApp NOT RUN.
+- Retry requester (#3237): resend hanya ke device peminta (termasuk primary),
+  `participant.count` benar, plain ack retry/ignored-JID, `assertSessions` tanpa
+  force, `forgetGroupSenderKey` per device + fallback reset seluruh group; custom
+  `messageRetryManager`/base-key/session-recreation/`placeholderResendCache`
+  dipertahankan. Defer `patchMessageBeforeSending` resend/own-device wrap +
+  labels/chat-utils/docs `.mdx`; hosted LID mapping belum diuji live; live
+  WhatsApp NOT RUN.
 - Ditunda: requestLocation (#3175) menunggu WAProto fork memiliki
   requestLocationMessage field 136 / RequestLocationMessage; perlu proto
   sync/regenerate terpisah (lihat docs/architecture/wa-proto-schema-drift.md).
 - Batas: base upstream tetap v7.0.0-rc14; ini bukan full-sync 7.3.0.
-  cta_copy/interactive 7.2.0, retry requester, dan LID/protocol belum
-  di-port; `sendButton` single list sudah dirouting ke `sendList`, dan
-  MessageBuilder `list` deprecated (warning) — legacy `single_select`
-  dipertahankan.
+  cta_copy/interactive 7.2.0 dan LID/protocol belum di-port; `sendButton` single
+  list sudah dirouting ke `sendList`, dan MessageBuilder `list` deprecated
+  (warning) — legacy `single_select` dipertahankan. Patch hook
+  `patchMessageBeforeSending` pada resend/own-device wrap masih di-defer.
 
 ## 1.8.0-furina-rc.5 — Security hardening, dependency, dan kompatibilitas
 

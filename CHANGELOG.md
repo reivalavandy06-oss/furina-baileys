@@ -49,6 +49,13 @@
 - `generateRegistrationId` memilih integer 1..16380 dengan `randomInt`, bukan
   bitmask 0..16383; nilai 0 dan 14-bit overflow tidak lagi muncul (backport
   upstream #3204).
+- Retry resend sekarang hanya dikirim ke device peminta, termasuk primary/device 0;
+  `participant.count` memakai `retryCount`; ack retry receipt dan ignored-JID
+  memakai plain ack; `assertSessions` dijalankan tanpa `force` setelah stale
+  session dihapus. Group sender-key memory di-forget per device (PN/LID + device
+  match) dengan fallback reset seluruh group bila mapping tidak tersedia
+  (backport upstream #3237). Live WhatsApp NOT RUN; hosted LID mapping belum
+  diuji live.
 
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
@@ -68,14 +75,17 @@
   basis tetap `v7.0.0-rc14`, bukan full-sync Baileys 7.3.0. `requestLocation`
   (upstream #3175) ditunda karena `WAProto` fork belum memiliki field
   `Message.requestLocationMessage` (field 136) / tipe `RequestLocationMessage`;
-  menunggu proto sync/regenerate terpisah. Item seperti cta_copy/interactive 7.2.0,
-  retry requester, dan LID/protocol belum di-port. Jalur list legacy sudah
+  menunggu proto sync/regenerate terpisah. Item seperti cta_copy/interactive 7.2.0
+  dan LID/protocol belum di-port. Jalur list legacy sudah
   ditangani: `sendButton` single list dirouting ke `sendList`, dan
   `MessageBuilder.addButton({ type: 'list' })` deprecated (lihat Fixed).
 - docs/message-builder.md: contoh product-list memakai `sendProductList`;
   dokumentasi `sendList`/`listMessage`, routing `sendButton` single list + larangan
   mixed/media/viewOnce, catatan `single_select` lama (iPhone hidden/Web minta buka
   HP), dan deprecation `MessageBuilder.addButton({ type: 'list' })`.
+- Retry requester (#3237) hanya inti yang di-port; `patchMessageBeforeSending`
+  pada resend/own-device wrap, label fields/chat-utils, dan docs `.mdx` upstream
+  di-defer.
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 
