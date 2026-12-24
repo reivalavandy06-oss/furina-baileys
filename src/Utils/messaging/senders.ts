@@ -1,6 +1,7 @@
 // buttons.ts — senders + re-export API publik
 import { proto } from '../../../WAProto/index.js'
 import type { WAMessage, MessageRelayOptions } from '../../Types'
+import type { BinaryNode } from '../../WABinary'
 import { assert, assertUniqueIds, J, FURINA_BUTTON_RULES } from './types'
 import type { FurinaSocket, FurinaButton, FurinaButtonOptions, FurinaTemplateOptions, FurinaListOptions, FurinaProductListOptions } from './types'
 import { toNativeButton, buildButtonNodes, buildHeader } from './button-builders'
@@ -113,6 +114,14 @@ export function sendList(
 // ── Parser respons (dipanggil di messages.upsert) ──
 
 
+// Receivers drop a listMessage without the biz wrapper; upstream 7.3.0 sends this
+// node for every list type, including PRODUCT_LIST.
+const buildListBizNode = (): BinaryNode => ({
+	tag: 'biz',
+	attrs: {},
+	content: [{ tag: 'list', attrs: { type: 'product_list', v: '2' } }]
+})
+
 export async function sendProductList(
         sock: FurinaSocket,
         jid: string,
@@ -135,7 +144,10 @@ export async function sendProductList(
                                 },
                         },
                 },
-                extra
+                {
+                        ...extra,
+                        additionalNodes: [buildListBizNode(), ...(extra.additionalNodes ?? [])],
+                }
         )
 }
 
