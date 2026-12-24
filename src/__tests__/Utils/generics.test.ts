@@ -1,4 +1,4 @@
-import { BufferJSON } from '../../Utils/generics'
+import { BufferJSON, generateRegistrationId } from '../../Utils/generics'
 
 describe('BufferJSON', () => {
 	const originalObject = {
@@ -92,4 +92,27 @@ describe('BufferJSON', () => {
 			expect(revived).toEqual(obj)
 		}
 	})
+
+describe('generateRegistrationId', () => {
+	const SAMPLES = 2000
+
+	it('returns integers within 1..16380, like WA Web', () => {
+		for (let i = 0; i < SAMPLES; i++) {
+			const id = generateRegistrationId()
+			expect(Number.isInteger(id)).toBe(true)
+			expect(id).toBeGreaterThanOrEqual(1)
+			expect(id).toBeLessThanOrEqual(16380)
+		}
+	})
+
+	it('uses the full 14-bit range rather than a single byte', () => {
+		const ids = Array.from({ length: SAMPLES }, () => generateRegistrationId())
+		// A single byte could never exceed 255; the odds of 2000 14-bit samples all being <= 255 are ~(1/64)^2000
+		expect(Math.max(...ids)).toBeGreaterThan(255)
+		// Roughly 98% of uniform 14-bit values exceed 255
+		expect(ids.filter(id => id > 255).length).toBeGreaterThan(SAMPLES * 0.9)
+		// Upper bits (8..13) should be exercised
+		expect(ids.some(id => (id & 0x2000) !== 0)).toBe(true)
+	})
+})
 })

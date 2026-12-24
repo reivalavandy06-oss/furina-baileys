@@ -1,5 +1,5 @@
 import { Boom } from '@hapi/boom'
-import { createHash, randomBytes } from 'crypto'
+import { createHash, randomBytes, randomInt } from 'crypto'
 import type Long from 'long'
 import { proto } from '../../WAProto/index.js'
 const baileysVersion = [2, 3000, 1058448691]
@@ -90,7 +90,8 @@ export const generateParticipantHashV2 = (participants: string[]): string => {
 export const encodeWAMessage = (message: proto.IMessage) => writeRandomPadMax16(proto.Message.encode(message).finish())
 
 export const generateRegistrationId = (): number => {
-	return Uint16Array.from(randomBytes(2))[0]! & 16383
+	// WA Web picks from 1..16380 and never uses 0 (WASignalOther)
+	return randomInt(1, 16381)
 }
 
 export const encodeBigEndian = (e: number, t = 4) => {
