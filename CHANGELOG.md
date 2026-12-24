@@ -31,6 +31,12 @@
   `sendList` sekarang mengirim `listMessage` `SINGLE_SELECT` dengan sections/rows
   dan node biz yang sama, bukan native_flow `single_select`. `FurinaRow.header`
   tidak ada di `ListMessage.Row` sehingga diabaikan di wire. Live WhatsApp NOT RUN.
+- `sendButton` dengan tepat satu button `list` sekarang dirouting ke `sendList`
+  (`listMessage` `SINGLE_SELECT` + node `<biz><list type="product_list" v="2"/></biz>`);
+  `list` yang dicampur tipe button lain, header media, atau `viewOnce` ditolak
+  dengan error jelas. `MessageBuilder.addButton({ type: 'list' })` (termasuk kartu
+  carousel) deprecated dengan warning `console.warn` yang mengarah ke `sendList`;
+  perilaku legacy `single_select` dipertahankan. Live WhatsApp NOT RUN.
 
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
@@ -51,8 +57,13 @@
   (upstream #3175) ditunda karena `WAProto` fork belum memiliki field
   `Message.requestLocationMessage` (field 136) / tipe `RequestLocationMessage`;
   menunggu proto sync/regenerate terpisah. Item seperti cta_copy/interactive 7.2.0,
-  retry requester, dan LID/protocol belum di-port. `sendButton` tipe `list` dan
-  MessageBuilder list juga belum dimigrasi dan perlu evaluasi terpisah.
+  retry requester, dan LID/protocol belum di-port. Jalur list legacy sudah
+  ditangani: `sendButton` single list dirouting ke `sendList`, dan
+  `MessageBuilder.addButton({ type: 'list' })` deprecated (lihat Fixed).
+- docs/message-builder.md: contoh product-list memakai `sendProductList`;
+  dokumentasi `sendList`/`listMessage`, routing `sendButton` single list + larangan
+  mixed/media/viewOnce, catatan `single_select` lama (iPhone hidden/Web minta buka
+  HP), dan deprecation `MessageBuilder.addButton({ type: 'list' })`.
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 

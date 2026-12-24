@@ -35,7 +35,6 @@ await sendButton(sock, jid, {
   buttons: [
     // Personal (jalan di WA ORI)
     { type: 'reply', id: '#reply', text: 'Reply' },
-    { type: 'list', title: 'List', sections: [{ title: 'Menu', rows: [{ id: '#row', title: 'Row' }] }] },
     { type: 'url', text: 'URL', url: 'https://example.com', webview: true },
     { type: 'call', text: 'Call', phone: '6281234567890' },
     { type: 'copy', text: 'Copy', code: 'CODE-123' },
@@ -53,6 +52,36 @@ await sendButton(sock, jid, {
   ],
 })
 ```
+
+> `list` tidak dicampur di `sendButton`: satu button `{ type: 'list' }` sekarang dirouting ke `sendList` (`listMessage` `SINGLE_SELECT` + node biz `product_list` v2). Mencampur `list` dengan tipe button lain, header media, atau `viewOnce` akan ditolak dengan error — gunakan `sendList` untuk list.
+
+### List (`sendList`)
+
+```javascript
+const { sendList } = require('@vanzzz/furina-baileys')
+
+await sendList(sock, jid, {
+  title: 'Menu',
+  description: 'Pilih minuman',
+  buttonText: 'Buka menu',
+  footer: 'Kafe',
+  sections: [
+    {
+      title: 'Panas',
+      rows: [
+        { id: 'tea', title: 'Teh', description: 'Teh hitam' },
+        { id: 'coffee', title: 'Kopi' },
+      ],
+    },
+  ],
+})
+```
+
+- Maksimal 10 row total; ID row harus unik lintas section.
+- `FurinaRow.header` tidak ada di `ListMessage.Row` sehingga diabaikan di wire.
+- `sendButton` dengan satu button `{ type: 'list' }` dirouting ke jalur ini: `header.title` → `title`, `text` → `description`, `button.title` → `buttonText`, `footer` → `footerText`.
+- Larangan: `list` tidak bisa dicampur dengan tipe button lain; header media (image/video) dan `viewOnce` ditolak dengan error jelas.
+- Catatan: varian lama native_flow `single_select` (termasuk `MessageBuilder.addButton({ type: 'list' })`, sekarang deprecated dengan warning) masih dikirim, tetapi iPhone menyembunyikannya dan WhatsApp Web meminta buka HP. Gunakan `sendList`.
 
 ### Button with Header
 
@@ -207,6 +236,8 @@ await new MessageBuilder()
 
 Saat ada button, MessageBuilder memakai jalur relay dan menambahkan node `biz` berisi `interactive` `native_flow` v9 `mixed`. Node `bot` hanya dipakai untuk cabang khusus (payment/review/special) dan carousel, bukan untuk tombol standar.
 
+> ⚠️ `addButton({ type: 'list' })` (termasuk di dalam kartu carousel) sudah deprecated: akan mengeluarkan `console.warn` dan tetap memakai `native_flow` `single_select` lama (iPhone hidden, Web minta buka HP). Gunakan `sendList` untuk `listMessage`.
+
 ### Image + Button (Header Media)
 
 ```javascript
@@ -327,7 +358,7 @@ await new MessageBuilder()
 | `setQuoted(msg)` | Quote pesan lain |
 | `setAdReply(opts)` | Ad reply (thumbnail + source URL) |
 | `addMention(...jids)` | Tambah mention |
-| `addButton(btn)` | Tambah button (maks 10) |
+| `addButton(btn)` | Tambah button (maks 10; tipe `list` deprecated → pakai `sendList`) |
 | `addCard(card)` | Tambah carousel card (maks 10, wajib media) |
 | `send(sock, jid, opts?)` | Kirim ke tujuan |
 
@@ -408,7 +439,7 @@ Empat tipe button **sudah ada di library dan payload-nya benar**, tetapi WhatsAp
 | `pix` (`payment_info`) | Rekening/CPF **Brasil**, divalidasi bank sentral BR | ❌ tidak akan pernah render |
 | `order` (`review_and_pay`) | Payments live penuh hanya **India & Brasil** + onboarding payment provider | ❌ limited testing |
 | `flow` | `flow_id` wajib published via **WABA/Cloud API** (nomor Cloud API tidak bisa bareng sesi Web) | ❌ tidak bisa dimiliki dari Baileys |
-| `product-list` | `productId` wajib asli dari katalog yang **commerce-ready** (produk draft/review tidak terbaca API) | ⚠️ bisa kalau produk sudah approved |
+| `product-list` (via `sendProductList`) | `productId` wajib asli dari katalog yang **commerce-ready** (produk draft/review tidak terbaca API) | ⚠️ bisa kalau produk sudah approved |
 
 ### Workaround untuk Seller Indo
 
@@ -456,11 +487,11 @@ await sock.productCreate({
 })
 
 // Send product-list dengan productId asli
-await sendButton(sock, jid, {
-  text: 'Katalog produk:',
-  buttons: [
-    { type: 'product-list', productIds: ['productIdAsli1', 'productIdAsli2'] },
-  ],
+const { sendProductList } = require('@vanzzz/furina-baileys')
+
+await sendProductList(sock, jid, {
+  title: 'Katalog produk:',
+  sections: [{ title: 'Produk', productIds: ['productIdAsli1', 'productIdAsli2'] }],
 })
 ```
 

@@ -23,13 +23,18 @@ diubah oleh dokumen ini.
 - Messaging: P8a `sendProductList` mengirim `<biz><list type="product_list"
   v="2"/></biz>`; P8b `sendList` memakai `listMessage` `SINGLE_SELECT` + node
   biz yang sama; `FurinaRow.header` diabaikan di wire; live WhatsApp NOT RUN.
+- Legacy list: `sendButton` satu button `list` dirouting ke `listMessage`
+  `SINGLE_SELECT` + biz `product_list` v2; mixed/header media/`viewOnce` ditolak;
+  `MessageBuilder.addButton({ type: 'list' })` deprecated (warning) → `sendList`;
+  perilaku legacy `single_select` dipertahankan; live WhatsApp NOT RUN.
 - Ditunda: requestLocation (#3175) menunggu WAProto fork memiliki
   requestLocationMessage field 136 / RequestLocationMessage; perlu proto
   sync/regenerate terpisah (lihat docs/architecture/wa-proto-schema-drift.md).
 - Batas: base upstream tetap v7.0.0-rc14; ini bukan full-sync 7.3.0.
   cta_copy/interactive 7.2.0, retry requester, dan LID/protocol belum
-  di-port; baru `sendList` yang dimigrasi, `sendButton` tipe `list` dan
-  MessageBuilder list belum (evaluasi P8c).
+  di-port; `sendButton` single list sudah dirouting ke `sendList`, dan
+  MessageBuilder `list` deprecated (warning) — legacy `single_select`
+  dipertahankan.
 
 ## 1.8.0-furina-rc.5 — Security hardening, dependency, dan kompatibilitas
 
