@@ -13,15 +13,23 @@ diubah oleh dokumen ini.
 - Security: AES-GCM tag length, TOKEN_MAP prototype lookup, BufferJSON
   reviver strict keys, dan encryptedStream maxContentLength backport dari
   upstream 7.0.3–7.2.0; test terkait lulus.
+- Hardening CodeQL: URL gambar product/business wajib HTTPS + hostname
+  WhatsApp valid; parser fence rich message linear, tanpa polynomial
+  regex/infinite loop.
 - Reliability: stanza <status> ditangani dan di-ack via handleMessage
-  (backport 7.0.2 #2958); diuji dengan socket harness 3/3, live WhatsApp
-  NOT RUN.
+  (backport 7.0.2 #2958); keep-alive #3146 sudah di-port: ping gagal/timeout
+  menutup koneksi, semua reply termasuk IQ error dianggap hidup, grace 5
+  detik, generation guard; unit test lulus, live WhatsApp NOT RUN.
+- Messaging: P8a `sendProductList` mengirim `<biz><list type="product_list"
+  v="2"/></biz>`; P8b `sendList` memakai `listMessage` `SINGLE_SELECT` + node
+  biz yang sama; `FurinaRow.header` diabaikan di wire; live WhatsApp NOT RUN.
 - Ditunda: requestLocation (#3175) menunggu WAProto fork memiliki
   requestLocationMessage field 136 / RequestLocationMessage; perlu proto
   sync/regenerate terpisah (lihat docs/architecture/wa-proto-schema-drift.md).
 - Batas: base upstream tetap v7.0.0-rc14; ini bukan full-sync 7.3.0.
-  cta_copy/interactive 7.2.0, product_list, keep-alive, retry requester,
-  dan LID/protocol belum di-port.
+  cta_copy/interactive 7.2.0, retry requester, dan LID/protocol belum
+  di-port; baru `sendList` yang dimigrasi, `sendButton` tipe `list` dan
+  MessageBuilder list belum (evaluasi P8c).
 
 ## 1.8.0-furina-rc.5 — Security hardening, dependency, dan kompatibilitas
 

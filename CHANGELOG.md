@@ -11,11 +11,26 @@
   dan nilai integer byte 0..255 (backport upstream 7.1.2 / #3216).
 - `encryptedStream` tidak lagi double-count `data.length` pada pengecekan
   `maxContentLength` (backport upstream 7.2.0 / #3214).
+- `uploadingNecessaryImages` memvalidasi URL gambar hosted memakai `new URL()`:
+  wajib HTTPS dan hostname `whatsapp.net` atau `*.whatsapp.net`; substring
+  spoofing seperti `https://evil.com/x.whatsapp.net` tidak lagi melewati upload
+  (CodeQL hardening).
+- Parser fenced code rich message memakai parsing linear; regex polynomial
+  dihapus dan baris fence invalid tidak lagi menyebabkan infinite loop; fence
+  valid dengan/tanpa bahasa tetap didukung (CodeQL hardening).
 
 ### Fixed
 - Handler socket menangani dan meng-ack stanza `<status>` melalui `handleMessage`
   agar stanza status tidak menahan backlog offline (backport upstream 7.0.2 /
   #2958). Test unit/socket harness lulus 3/3; live WhatsApp NOT RUN.
+- Keep-alive ping sekarang wajib mendapat reply; timeout/write failure menutup
+  koneksi dengan `connectionLost`, reply IQ error tetap dianggap hidup, grace
+  5 detik ditambahkan, dan generation guard mencegah close ganda (backport
+  upstream #3146). Unit test lulus; live WhatsApp NOT RUN.
+- `sendProductList` mengirim node `<biz><list type="product_list" v="2"/></biz>`;
+  `sendList` sekarang mengirim `listMessage` `SINGLE_SELECT` dengan sections/rows
+  dan node biz yang sama, bukan native_flow `single_select`. `FurinaRow.header`
+  tidak ada di `ListMessage.Row` sehingga diabaikan di wire. Live WhatsApp NOT RUN.
 
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
@@ -36,7 +51,8 @@
   (upstream #3175) ditunda karena `WAProto` fork belum memiliki field
   `Message.requestLocationMessage` (field 136) / tipe `RequestLocationMessage`;
   menunggu proto sync/regenerate terpisah. Item seperti cta_copy/interactive 7.2.0,
-  product_list, keep-alive, retry requester, dan LID/protocol belum di-port.
+  retry requester, dan LID/protocol belum di-port. `sendButton` tipe `list` dan
+  MessageBuilder list juga belum dimigrasi dan perlu evaluasi terpisah.
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 
