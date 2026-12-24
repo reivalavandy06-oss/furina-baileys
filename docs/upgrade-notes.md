@@ -27,6 +27,10 @@ diubah oleh dokumen ini.
   `SINGLE_SELECT` + biz `product_list` v2; mixed/header media/`viewOnce` ditolak;
   `MessageBuilder.addButton({ type: 'list' })` deprecated (warning) → `sendList`;
   perilaku legacy `single_select` dipertahankan; live WhatsApp NOT RUN.
+- Low-risk backport: `readInt` unsigned 32-bit (#3201), JID encode lossless
+  round-trip (#3206), reporting token parser bounds/varint/nesting (#3208), dan
+  registration id 1..16380 (#3204); export `getReportingTokenContent` additive.
+  Test terkait lulus; live WhatsApp NOT RUN.
 - Ditunda: requestLocation (#3175) menunggu WAProto fork memiliki
   requestLocationMessage field 136 / RequestLocationMessage; perlu proto
   sync/regenerate terpisah (lihat docs/architecture/wa-proto-schema-drift.md).

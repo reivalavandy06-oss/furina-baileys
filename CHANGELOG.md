@@ -18,6 +18,10 @@
 - Parser fenced code rich message memakai parsing linear; regex polynomial
   dihapus dan baris fence invalid tidak lagi menyebabkan infinite loop; fence
   valid dengan/tanpa bahasa tetap didukung (CodeQL hardening).
+- Parser reporting token membatasi recursion depth 100, menolak tag/field number
+  di luar uint32 atau field < 1, memeriksa panjang field dengan aman, dan decoder
+  varint unsigned maksimal 10 byte (`getReportingTokenContent` diekspor secara
+  additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
 - Handler socket menangani dan meng-ack stanza `<status>` melalui `handleMessage`
@@ -37,6 +41,14 @@
   dengan error jelas. `MessageBuilder.addButton({ type: 'list' })` (termasuk kartu
   carousel) deprecated dengan warning `console.warn` yang mengarah ke `sendList`;
   perilaku legacy `single_select` dipertahankan. Live WhatsApp NOT RUN.
+- `readInt` WABinary mengembalikan nilai unsigned 32-bit (`>>> 0`) sehingga nilai
+  di atas 2^31 tidak menjadi negatif (backport upstream #3201).
+- Encoder JID hanya memakai JID_PAIR/AD_JID jika hasil decode round-trip identik
+  dengan string asli; string non-lossless fallback ke raw string (backport
+  upstream #3206).
+- `generateRegistrationId` memilih integer 1..16380 dengan `randomInt`, bukan
+  bitmask 0..16383; nilai 0 dan 14-bit overflow tidak lagi muncul (backport
+  upstream #3204).
 
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
