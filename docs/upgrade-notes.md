@@ -41,9 +41,16 @@ diubah oleh dokumen ini.
   fix upstream `9e02804ba5`). Defer `patchInteractiveMessageForDevice` +
   labels/chat-utils/docs `.mdx`; hosted LID mapping belum diuji live; live
   WhatsApp NOT RUN.
-- Ditunda: requestLocation (#3175) menunggu WAProto fork memiliki
-  requestLocationMessage field 136 / RequestLocationMessage; perlu proto
-  sync/regenerate terpisah (lihat docs/architecture/wa-proto-schema-drift.md).
+- Messaging: `requestLocation` (#3175) didukung lewat `generateWAMessageContent`
+  (branch `hasNonNullishProperty(message, 'requestLocation')` →
+  `requestLocationMessage`), backport upstream `8f3acd03`; proto sync targeted
+  menambahkan `Message.requestLocationMessage` field 136 + nested
+  `RequestLocationMessage` (`contextInfo=1`) pada versi proto tetap
+  `2.3000.1058448691`; bindings diregenerasi dengan `protobufjs-cli ^2.7.1` +
+  regex `fix-imports` CLI 2; unit test lulus, live WhatsApp NOT RUN.
+- Ditunda: `requestLocationUpdateMessage` (field 138), full proto sync PR #7
+  (breaking, di-revert di master), `patchInteractiveMessageForDevice`, label
+  fields/chat-utils, dan docs `.mdx` (lihat docs/architecture/wa-proto-schema-drift.md).
 - Batas: base upstream tetap v7.0.0-rc14; ini bukan full-sync 7.3.0.
   cta_copy/interactive 7.2.0 dan LID/protocol belum di-port; `sendButton` single
   list sudah dirouting ke `sendList`, dan MessageBuilder `list` deprecated

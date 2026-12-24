@@ -35,6 +35,14 @@
   `sendList` sekarang mengirim `listMessage` `SINGLE_SELECT` dengan sections/rows
   dan node biz yang sama, bukan native_flow `single_select`. `FurinaRow.header`
   tidak ada di `ListMessage.Row` sehingga diabaikan di wire. Live WhatsApp NOT RUN.
+- `requestLocation` didukung di `generateWAMessageContent`: branch
+  `hasNonNullishProperty(message, 'requestLocation')` mengisi
+  `requestLocationMessage` (backport upstream #3175 / `8f3acd03`), dengan tipe
+  `RequestLocation` di `AnyRegularMessageContent`. Proto sync targeted: field
+  136 `Message.requestLocationMessage` + nested `RequestLocationMessage`
+  (`contextInfo=1`) pada `WAProto.proto` (versi tetap `2.3000.1058448691`),
+  diregenerasi dengan `protobufjs-cli ^2.7.1` + regex `fix-imports` CLI 2;
+  unit test lulus; live WhatsApp NOT RUN.
 - `sendButton` dengan tepat satu button `list` sekarang dirouting ke `sendList`
   (`listMessage` `SINGLE_SELECT` + node `<biz><list type="product_list" v="2"/></biz>`);
   `list` yang dicampur tipe button lain, header media, atau `viewOnce` ditolak
@@ -81,10 +89,11 @@
   biz, bukan node bot.
 - Catat batas backport selektif: sinkronisasi upstream tetap selektif dan
   basis tetap `v7.0.0-rc14`, bukan full-sync Baileys 7.3.0. `requestLocation`
-  (upstream #3175) ditunda karena `WAProto` fork belum memiliki field
-  `Message.requestLocationMessage` (field 136) / tipe `RequestLocationMessage`;
-  menunggu proto sync/regenerate terpisah. Item seperti cta_copy/interactive 7.2.0
-  dan LID/protocol belum di-port. Jalur list legacy sudah
+  (upstream #3175) sekarang didukung lewat proto sync targeted (`requestLocationMessage`
+  field 136 + nested `RequestLocationMessage`) dan `protobufjs-cli ^2.7.1`
+  (lihat Fixed). Masih ditunda: `requestLocationUpdateMessage` (field 138),
+  full proto sync PR #7 (breaking; di-revert di master), serta item seperti
+  cta_copy/interactive 7.2.0 dan LID/protocol. Jalur list legacy sudah
   ditangani: `sendButton` single list dirouting ke `sendList`, dan
   `MessageBuilder.addButton({ type: 'list' })` deprecated (lihat Fixed).
 - docs/message-builder.md: contoh product-list memakai `sendProductList`;
