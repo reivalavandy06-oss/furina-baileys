@@ -394,6 +394,7 @@ export const makeSocket = (config: SocketConfig) => {
 	let lastDateRecv: Date
 	let epoch = 1
 	let keepAliveReq: NodeJS.Timeout
+	let keepAliveGeneration = 0
 	let qrTimer: NodeJS.Timeout
 	let closed = false
 
@@ -667,6 +668,7 @@ export const makeSocket = (config: SocketConfig) => {
 		closed = true
 		logger.info({ trace: error?.stack }, error ? 'connection errored' : 'connection closed')
 
+		keepAliveGeneration += 1
 		clearInterval(keepAliveReq)
 		clearTimeout(qrTimer)
 
@@ -725,8 +727,10 @@ export const makeSocket = (config: SocketConfig) => {
 		})
 	}
 
-	const startKeepAliveRequest = () =>
-		(keepAliveReq = setInterval(() => {
+	const startKeepAliveRequest = () => {
+		clearInterval(keepAliveReq)
+		const generation = ++keepAliveGeneration
+		keepAliveReq = setInterval(() => {
 			if (!lastDateRecv) {
 				lastDateRecv = new Date()
 			}
@@ -740,22 +744,33 @@ export const makeSocket = (config: SocketConfig) => {
 				void end(new Boom('Connection was lost', { statusCode: DisconnectReason.connectionLost }))
 			} else if (ws.isOpen) {
 				// if its all good, send a keep alive request
-				query({
+				const id = generateMessageTag()
+				const ping: BinaryNode = {
 					tag: 'iq',
-					attrs: {
-						id: generateMessageTag(),
-						to: S_WHATSAPP_NET,
-						type: 'get',
-						xmlns: 'w:p'
-					},
+					attrs: { id, to: S_WHATSAPP_NET, type: 'get', xmlns: 'w:p' },
 					content: [{ tag: 'ping', attrs: {} }]
-				}).catch(err => {
-					logger.error({ trace: err.stack }, 'error in sending keep alive')
-				})
+				}
+				// Any reply shows the connection works, even an error one, so this doesn't use query()
+				Promise.all([waitForMessage(id, keepAliveIntervalMs + 5000), sendNode(ping)])
+					.then(([reply]) => {
+						// this fork's waitForMessage resolves to undefined on timeout instead of throwing
+						if (!reply) {
+							throw new Boom('Timed Out', { statusCode: DisconnectReason.timedOut })
+						}
+					})
+					.catch(err => {
+						logger.error({ trace: err.stack }, 'error in sending keep alive')
+						if (generation === keepAliveGeneration && !closed) {
+							void end(
+								new Boom('Connection was lost', { statusCode: DisconnectReason.connectionLost })
+							)
+						}
+					})
 			} else {
 				logger.warn('keep alive called when WS not open')
 			}
-		}, keepAliveIntervalMs))
+		}, keepAliveIntervalMs)
+	}
 	/** i have no idea why this exists. pls enlighten me */
 	const sendPassiveIq = (tag: 'passive' | 'active') =>
 		query({
