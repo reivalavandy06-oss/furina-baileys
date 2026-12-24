@@ -579,6 +579,32 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		return msgId
 	}
 
+	/**
+	 * Runs patchMessageBeforeSending and pairs each recipient with its own message.
+	 * `perRecipient` tells whether the hook itself picked a message for each of them.
+	 */
+	const patchForRecipients = async (
+		message: proto.IMessage,
+		recipientJids: string[],
+		/** false for messages that went out with a sender key: the hook gets no recipients for those */
+		pairwise = true
+	): Promise<{ perRecipient: boolean; messages: { recipientJid?: string; message: proto.IMessage }[] }> => {
+		const patched = await (pairwise
+			? patchMessageBeforeSending(message, recipientJids)
+			: patchMessageBeforeSending(message))
+		// the declared per-recipient shape is the message itself plus `recipientJid`; `{ recipientJid, message }` is also accepted
+		if (!Array.isArray(patched)) {
+			return { perRecipient: false, messages: recipientJids.map(jid => ({ recipientJid: jid, message: patched })) }
+		}
+
+		const messages = patched.map(item => {
+			const { recipientJid, ...rest } = item as proto.IMessage & { recipientJid?: string }
+			const legacy = (item as { message?: proto.IMessage }).message
+			return { recipientJid, message: legacy && typeof legacy === 'object' ? legacy : rest }
+		})
+		return { perRecipient: true, messages }
+	}
+
 	const createParticipantNodes = async (
 		recipientJids: string[],
 		message: proto.IMessage,
@@ -589,10 +615,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			return { nodes: [] as BinaryNode[], shouldIncludeDeviceIdentity: false }
 		}
 
-		const patched = await patchMessageBeforeSending(message, recipientJids)
-		const patchedMessages = Array.isArray(patched)
-			? patched
-			: recipientJids.map(jid => ({ recipientJid: jid, message: patched }))
+		const { messages: patchedMessages } = await patchForRecipients(message, recipientJids)
 
 		let shouldIncludeDeviceIdentity = false
 		const meId = authState.creds.me!.id
@@ -686,6 +709,9 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		const isLid = server === 'lid'
 		const isNewsletter = server === 'newsletter'
 		const isGroupOrStatus = isGroup || isStatus
+		const normalizedMsg = normalizeMessageContent(message)
+		const isStatusReaction = isStatus && !!(normalizedMsg?.reactionMessage || normalizedMsg?.encReactionMessage)
+		const wasPairwise = !isGroupOrStatus || isStatusReaction || !!normalizedMsg?.messageHistoryBundle
 		const finalJid = jid
 
 		msgId = msgId || generateMessageIDV2(meId)
@@ -719,13 +745,6 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			if (!isGroup && !isStatus) {
 				additionalAttributes = { ...additionalAttributes, device_fanout: 'false' }
 			}
-
-			const { user, device } = jidDecode(participant.jid)!
-			devices.push({
-				user,
-				device,
-				jid: participant.jid
-			})
 		}
 
 		await authState.keys.transaction(async () => {
@@ -1007,9 +1026,23 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			if (isRetryResend) {
 				const isParticipantLid = isLidUser(participant!.jid)
 				const isMe = areJidsSameUser(participant!.jid, isParticipantLid ? meLid : meId)
+				const wrapBeforePatch = isMe && wasPairwise
+				const { messages } = await patchForRecipients(
+					wrapBeforePatch ? meMsg : message,
+					[participant!.jid],
+					wasPairwise
+				)
+				const patchedMessage = messages.find(item => item.recipientJid === participant!.jid)?.message
+				if (!patchedMessage) {
+					throw new Boom('patchMessageBeforeSending returned no message for the device that asked for a resend', {
+						statusCode: 400,
+						data: { jid: participant!.jid }
+					})
+				}
 
-				let messageToSend = message
-				if (isGroupOrStatus) {
+				let messageToSend = patchedMessage
+				// pairwise sends never carried the sender key, so their resends don't either
+				if (!wasPairwise) {
 					let groupSenderIdentity: string | undefined
 					if (meLid && (await signalRepository.hasSenderKey({ group: destinationJid, meId: meLid }))) {
 						groupSenderIdentity = meLid
@@ -1024,7 +1057,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 								meId: groupSenderIdentity
 							})
 							messageToSend = {
-								...message,
+								...patchedMessage,
 								senderKeyDistributionMessage: {
 									groupId: destinationJid,
 									axolotlSenderKeyDistributionMessage: skdm
@@ -1036,14 +1069,14 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					}
 				}
 
-				const encodedMessageToSend = isMe
-					? encodeWAMessage({
-							deviceSentMessage: {
-								destinationJid,
-								message: messageToSend
+				const retryMessage =
+					isMe && !wrapBeforePatch
+						? {
+								deviceSentMessage: { destinationJid, message: messageToSend },
+								messageContextInfo: messageToSend.messageContextInfo
 							}
-						})
-					: encodeWAMessage(messageToSend)
+						: messageToSend
+				const encodedMessageToSend = encodeWAMessage(retryMessage)
 
 				const { type, ciphertext: encryptedContent } = await signalRepository.encryptMessage({
 					data: encodedMessageToSend,

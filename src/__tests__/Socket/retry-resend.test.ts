@@ -79,12 +79,16 @@ const setup = (
 		maxMsgRetryCount = 3,
 		keys = { get: async () => ({}), set: async () => {} },
 		shouldIgnoreJid = () => false,
-		decryptError
+		decryptError,
+		patch,
+		hasSenderKeyValue = false
 	}: {
 		maxMsgRetryCount?: number
 		keys?: KeysStore
 		shouldIgnoreJid?: (jid: string) => boolean
 		decryptError?: Error
+		patch?: SocketConfig['patchMessageBeforeSending']
+		hasSenderKeyValue?: boolean
 	} = {}
 ) => {
 	const encrypted: { jid: string; message: proto.IMessage }[] = []
@@ -98,12 +102,15 @@ const setup = (
 		maxMsgRetryCount,
 		shouldIgnoreJid,
 		getMessage: async () => ({ conversation: 'hello' }),
+		...(patch ? { patchMessageBeforeSending: patch } : {}),
 		auth: { creds, keys } as any,
 		makeSignalRepository: (auth, logger, pnFromLIDUSync) => {
 			const repo = DEFAULT_CONNECTION_CONFIG.makeSignalRepository(auth, logger, pnFromLIDUSync)
 			return {
 				...repo,
 				validateSession: async () => ({ exists: true }),
+				hasSenderKey: async () => hasSenderKeyValue,
+				getSenderKeyDistributionMessage: async () => new Uint8Array([9]),
 				decryptMessage: async () => {
 					throw decryptError ?? new Error('No session record')
 				},
@@ -150,6 +157,7 @@ const setup = (
 		ws,
 		encrypted,
 		receive: (node: BinaryNode) => handleReceipt!(node),
+		relay: (chat: string, content: proto.IMessage, opts: any) => sock.relayMessage(chat, content, opts),
 		waitFor: async (predicate: (nodes: BinaryNode[]) => boolean, timeoutMs = 5000) => {
 			const deadline = Date.now() + timeoutMs
 			while (Date.now() < deadline) {
@@ -312,5 +320,106 @@ describe('group sender key retry', () => {
 
 	it('is forgotten for everyone when the device cannot be matched', async () => {
 		expect(await memoryAfterRetry({ ...OTHERS, [CONTACT_DEVICE]: true }, PN_DEVICE, false)).toBeNull()
+	})
+})
+
+describe('retry resend and patchMessageBeforeSending', () => {
+	const CHAT = '15550000002@s.whatsapp.net'
+	const ME_DEVICE = '123456789012345:7@lid'
+
+	const patchText = (msg: proto.IMessage): proto.IMessage =>
+		msg.deviceSentMessage
+			? { ...msg, deviceSentMessage: { ...msg.deviceSentMessage, message: { conversation: 'patched' } } }
+			: { ...msg, conversation: 'patched' }
+	const single = (msg: proto.IMessage) => patchText(msg)
+	const perRecipient = (msg: proto.IMessage, jids?: string[]) =>
+		jids ? jids.map(recipientJid => ({ ...patchText(msg), recipientJid })) : patchText(msg)
+	const legacyShape = (msg: proto.IMessage, jids?: string[]) =>
+		jids ? jids.map(recipientJid => ({ recipientJid, message: patchText(msg) })) : patchText(msg)
+
+	const relayRetry = async (
+		participantJid: string,
+		chat = CHAT,
+		patch: SocketConfig['patchMessageBeforeSending'] = single,
+		content: proto.IMessage = { conversation: 'hello' },
+		hasSenderKeyValue = false
+	) => {
+		const client = setup({ patch, hasSenderKeyValue })
+		try {
+			await client.relay(chat, content, { messageId: 'RETRY_1', participant: { jid: participantJid, count: 1 } })
+			await client.waitFor(nodes => nodes.some(node => node.tag === 'message' && node.attrs.id === 'RETRY_1'))
+			return {
+				messages: await client.sent('message'),
+				encrypted: client.encrypted
+			}
+		} finally {
+			await client.end()
+		}
+	}
+
+	it.each([
+		['one message', single],
+		['one message per recipient', perRecipient],
+		['legacy { recipientJid, message } shape', legacyShape]
+	])('resends the patched message for %s', async (_, patch) => {
+		const { encrypted } = await relayRetry(CONTACT_DEVICE, CHAT, patch)
+		expect(encrypted.length).toBeGreaterThan(0)
+		expect(encrypted.every(e => e.message.conversation === 'patched')).toBe(true)
+	})
+
+	it('wraps the patched own-device copy once and keeps messageContextInfo', async () => {
+		const seen: proto.IMessage[] = []
+		const messageSecret = new Uint8Array(32).fill(7)
+		const { encrypted } = await relayRetry(
+			ME_DEVICE,
+			CHAT,
+			(msg, jids) => {
+				seen.push(msg)
+				expect(jids).toEqual([ME_DEVICE])
+				return single(msg)
+			},
+			{ conversation: 'hello', messageContextInfo: { messageSecret } }
+		)
+
+		expect(seen).toHaveLength(1)
+		expect(seen[0]!.deviceSentMessage?.destinationJid).toBe(CHAT)
+		expect(seen[0]!.messageContextInfo?.messageSecret).toEqual(messageSecret)
+		expect(encrypted).toHaveLength(1)
+		expect(encrypted[0]!.message.deviceSentMessage?.destinationJid).toBe(CHAT)
+		expect(encrypted[0]!.message.deviceSentMessage?.message?.conversation).toBe('patched')
+		expect(encrypted[0]!.message.deviceSentMessage?.message?.deviceSentMessage).toBeFalsy()
+	})
+
+	it('rejects when the hook leaves the requesting device out', async () => {
+		const client = setup({ patch: () => [] })
+		try {
+			await expect(
+				client.relay(CHAT, { conversation: 'hello' }, { messageId: 'RETRY_1', participant: { jid: CONTACT_DEVICE, count: 1 } })
+			).rejects.toThrow('patchMessageBeforeSending returned no message')
+		} finally {
+			await client.end()
+		}
+	})
+
+	it('calls the hook without recipients for a group and keeps the sender key', async () => {
+		const seen: (string[] | undefined)[] = []
+		const { messages, encrypted } = await relayRetry(
+			CONTACT_DEVICE,
+			GROUP,
+			(msg, jids) => {
+				seen.push(jids)
+				return msg
+			},
+			{ conversation: 'hello' },
+			true
+		)
+
+		expect(seen).toEqual([undefined])
+		expect(messages).toHaveLength(1)
+		expect(messages[0]!.attrs.to).toBe(GROUP)
+		expect(messages[0]!.attrs.participant).toBe(CONTACT_DEVICE)
+		expect(encrypted.length).toBeGreaterThan(0)
+		expect(encrypted.every(e => e.message.senderKeyDistributionMessage?.groupId === GROUP)).toBe(true)
+		expect([...new Set(encrypted.map(e => e.jid))]).toEqual([CONTACT_DEVICE])
 	})
 })
