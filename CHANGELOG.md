@@ -56,6 +56,14 @@
   match) dengan fallback reset seluruh group bila mapping tidak tersedia
   (backport upstream #3237). Live WhatsApp NOT RUN; hosted LID mapping belum
   diuji live.
+- `patchForRecipients` menormalisasi dua bentuk hasil `patchMessageBeforeSending`
+  (`{...message, recipientJid}` dan legacy `{recipientJid, message}`) serta dipakai
+  oleh `createParticipantNodes` dan retry resend. Retry sekarang menjalankan hook;
+  own-device pairwise memakai `meMsg`/DSM + `messageContextInfo`; hook tanpa
+  message untuk device peminta menolak dengan Boom 400; SKDM hanya ditambahkan
+  untuk non-pairwise. Penambahan requester ke fan-out dihapus sehingga retry
+  dienkripsi sekali (termasuk fix upstream `9e02804ba5`, menghindari 479).
+  Live WhatsApp NOT RUN.
 
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
@@ -83,9 +91,9 @@
   dokumentasi `sendList`/`listMessage`, routing `sendButton` single list + larangan
   mixed/media/viewOnce, catatan `single_select` lama (iPhone hidden/Web minta buka
   HP), dan deprecation `MessageBuilder.addButton({ type: 'list' })`.
-- Retry requester (#3237) hanya inti yang di-port; `patchMessageBeforeSending`
-  pada resend/own-device wrap, label fields/chat-utils, dan docs `.mdx` upstream
-  di-defer.
+- Retry requester (#3237) inti + P12 patch hook sudah di-port (lihat Fixed);
+  `patchInteractiveMessageForDevice` (helper interactive upstream belum ada),
+  label fields/chat-utils, dan docs `.mdx` upstream di-defer.
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 
