@@ -13,6 +13,31 @@ export async function sendButton(
 	extra: MessageRelayOptions = {}
 ): Promise<WAMessage> {
 	assert(opts.buttons.length >= 1, 'minimal 1 button')
+
+	const [onlyButton] = opts.buttons
+	if (opts.buttons.length === 1 && onlyButton?.type === 'list') {
+		assert(
+			!opts.viewOnce && !opts.header?.image && !opts.header?.video,
+			'list tidak mendukung header media atau viewOnce; pakai header teks saja'
+		)
+		return sendList(
+			sock,
+			jid,
+			{
+				title: opts.header?.title,
+				description: opts.text,
+				buttonText: onlyButton.title,
+				footer: opts.footer,
+				sections: onlyButton.sections
+			},
+			extra
+		)
+	}
+
+	assert(
+		!opts.buttons.some(b => b.type === 'list'),
+		'button list tidak bisa dicampur dengan button lain; gunakan sendList'
+	)
 	assert(opts.buttons.length <= FURINA_BUTTON_RULES.buttonsMax, `maksimal ${FURINA_BUTTON_RULES.buttonsMax} button per pesan`)
 	assertUniqueIds(
 		opts.buttons
