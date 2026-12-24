@@ -301,7 +301,8 @@ async function findAppModules() {
                     }
                   }
                 } else if (m.object.property.name === 'FLAGS') {
-                  flags.push(m.property.name.toLowerCase());
+                  const flag = m.property.name.toLowerCase();
+                  flags.push(flag === 'required' ? 'optional' : flag);
                 }
               }
             });
@@ -344,6 +345,13 @@ async function findAppModules() {
                   );
                 }
               }
+            }
+
+            if (type === 'enum') {
+              console.warn(
+                `unresolved enum type from member '${name}' of message ${targetIdent.name}, falling back to int32`
+              );
+              type = 'int32';
             }
 
             return { name, id: elements[0].value, type, flags };
