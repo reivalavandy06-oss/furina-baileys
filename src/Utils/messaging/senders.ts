@@ -93,21 +93,40 @@ export function sendTemplate(
 	)
 }
 
-export function sendList(
+export async function sendList(
 	sock: FurinaSocket,
 	jid: string,
 	opts: FurinaListOptions,
 	extra: MessageRelayOptions = {}
 ): Promise<WAMessage> {
-	return sendButton(
-		sock,
+	const rows = opts.sections.flatMap(section => section.rows)
+	assert(opts.sections.length > 0 && rows.length > 0, 'list butuh minimal 1 section & 1 row')
+	assert(rows.length <= FURINA_BUTTON_RULES.listRowsMax, `list maksimal ${FURINA_BUTTON_RULES.listRowsMax} row total`)
+	assertUniqueIds(rows.map(row => row.id), 'list')
+
+	return sock.relayMessage(
 		jid,
 		{
-			text: opts.description ?? opts.title ?? ' ',
-			footer: opts.footer,
-			buttons: [{ type: 'list', title: opts.buttonText, sections: opts.sections }],
+			listMessage: {
+				listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
+				title: opts.title,
+				description: opts.description ?? '',
+				buttonText: opts.buttonText,
+				footerText: opts.footer ?? '',
+				sections: opts.sections.map(section => ({
+					title: section.title,
+					rows: section.rows.map(row => ({
+						rowId: row.id,
+						title: row.title,
+						description: row.description ?? ''
+					}))
+				}))
+			}
 		},
-		extra
+		{
+			...extra,
+			additionalNodes: [buildListBizNode(), ...(extra.additionalNodes ?? [])]
+		}
 	)
 }
 
