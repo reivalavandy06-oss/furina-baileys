@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Security
+- AES-GCM decrypt menolak ciphertext lebih pendek dari tag 16 byte dan memakai
+  `authTagLength` 16 byte (backport upstream 7.0.3 / #3234).
+- `TOKEN_MAP` memakai null-prototype dan lookup own-property untuk mencegah
+  prototype lookup di encoder WABinary (backport upstream 7.1.2 / #3215).
+- `BufferJSON.reviver` hanya menerima objek dengan key numerik berurutan 0..N
+  dan nilai integer byte 0..255 (backport upstream 7.1.2 / #3216).
+- `encryptedStream` tidak lagi double-count `data.length` pada pengecekan
+  `maxContentLength` (backport upstream 7.2.0 / #3214).
+
+### Fixed
+- Handler socket menangani dan meng-ack stanza `<status>` melalui `handleMessage`
+  agar stanza status tidak menahan backlog offline (backport upstream 7.0.2 /
+  #2958). Test unit/socket harness lulus 3/3; live WhatsApp NOT RUN.
+
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
   v9 mixed untuk semua flow standar, selaras Baileys 7.3.0; jalur v2
@@ -16,6 +31,12 @@
 ### Documentation
 - docs/message-builder.md diperbarui: tombol standar hanya mengirim node
   biz, bukan node bot.
+- Catat batas backport selektif: sinkronisasi upstream tetap selektif dan
+  basis tetap `v7.0.0-rc14`, bukan full-sync Baileys 7.3.0. `requestLocation`
+  (upstream #3175) ditunda karena `WAProto` fork belum memiliki field
+  `Message.requestLocationMessage` (field 136) / tipe `RequestLocationMessage`;
+  menunggu proto sync/regenerate terpisah. Item seperti cta_copy/interactive 7.2.0,
+  product_list, keep-alive, retry requester, dan LID/protocol belum di-port.
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 

@@ -8,6 +8,21 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## Unreleased — Backport selektif Baileys 7.3.0
+
+- Security: AES-GCM tag length, TOKEN_MAP prototype lookup, BufferJSON
+  reviver strict keys, dan encryptedStream maxContentLength backport dari
+  upstream 7.0.3–7.2.0; test terkait lulus.
+- Reliability: stanza <status> ditangani dan di-ack via handleMessage
+  (backport 7.0.2 #2958); diuji dengan socket harness 3/3, live WhatsApp
+  NOT RUN.
+- Ditunda: requestLocation (#3175) menunggu WAProto fork memiliki
+  requestLocationMessage field 136 / RequestLocationMessage; perlu proto
+  sync/regenerate terpisah (lihat docs/architecture/wa-proto-schema-drift.md).
+- Batas: base upstream tetap v7.0.0-rc14; ini bukan full-sync 7.3.0.
+  cta_copy/interactive 7.2.0, product_list, keep-alive, retry requester,
+  dan LID/protocol belum di-port.
+
 ## 1.8.0-furina-rc.5 — Security hardening, dependency, dan kompatibilitas
 
 - Security: rantai sertifikat Noise diverifikasi penuh (intermediate dan leaf
