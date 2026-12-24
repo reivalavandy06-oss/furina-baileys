@@ -43,6 +43,17 @@
   (`contextInfo=1`) pada `WAProto.proto` (versi tetap `2.3000.1058448691`),
   diregenerasi dengan `protobufjs-cli ^2.7.1` + regex `fix-imports` CLI 2;
   unit test lulus; live WhatsApp NOT RUN.
+- `shouldIgnoreJid` sekarang juga dievaluasi untuk stanza `message` di fast-path
+  `processNode` (sebelumnya hanya `receipt`): perhitungan sender memakai
+  `isLidUser`/`isHostedLidUser`, pesan `category="peer"` dari akun sendiri tidak
+  di-drop (PDO recovery), pesan own-device 1:1/retry dievaluasi terhadap
+  `recipient` (kecuali Meta AI), dan retry resend grup tetap diproses; plain ack
+  untuk JID ignored tidak berubah (backport upstream #3145). Unit test lulus;
+  live WhatsApp NOT RUN.
+- Offline node processor mereset `isProcessing` di blok `finally` sehingga
+  `yieldToEventLoop` reject atau `isWsOpen` throw tidak membuat queue macet, dan
+  throw sinkron dari handler dilaporkan via `onUnexpectedError` (backport upstream
+  #3148). Unit test lulus; live WhatsApp NOT RUN.
 - `sendButton` dengan tepat satu button `list` sekarang dirouting ke `sendList`
   (`listMessage` `SINGLE_SELECT` + node `<biz><list type="product_list" v="2"/></biz>`);
   `list` yang dicampur tipe button lain, header media, atau `viewOnce` ditolak
@@ -78,6 +89,10 @@
   v9 mixed untuk semua flow standar, selaras Baileys 7.3.0; jalur v2
   named flow dihapus dari jalur umum. Cabang review_and_pay, SPECIAL_V2,
   payment_info, dan node bot khusus tidak berubah.
+- `KeyedMutex` mendapat metode `exclusive(task)` (backport upstream #3058):
+  menunggu semua task keyed yang sudah masuk lalu menahan task keyed baru sampai
+  selesai; `mutex(key, task)` tetap kompatibel dan `makeMutex` tidak berubah.
+  Overload unkeyed/deprecation warning upstream tidak di-port. Unit test lulus.
 - Peer `mongodb` dinaikkan ke `^6.0.0 || ^7.0.0` setelah integration Atlas
   nyata dengan driver 7.10.1 dan namespace default `fuit` (37 byte) lulus 7/7.
   Redis: client `redis@6.4.0` lulus integration 7/7 terhadap Redis server 8.0.2

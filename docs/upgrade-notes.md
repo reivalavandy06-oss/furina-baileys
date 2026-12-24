@@ -41,6 +41,15 @@ diubah oleh dokumen ini.
   fix upstream `9e02804ba5`). Defer `patchInteractiveMessageForDevice` +
   labels/chat-utils/docs `.mdx`; hosted LID mapping belum diuji live; live
   WhatsApp NOT RUN.
+- Reliability P14: `shouldIgnoreJid` kini berlaku untuk stanza `message`
+  (bukan hanya `receipt`): own-account `category="peer"` tidak di-drop, own-device
+  1:1/retry dievaluasi ke `recipient` (kecuali Meta AI), retry grup tetap
+  diproses, plain ack ignored-JID tidak berubah (upstream #3145). Offline node
+  processor mereset `isProcessing` di `finally` bila `yieldToEventLoop` reject
+  atau `isWsOpen` throw (upstream #3148). `KeyedMutex.exclusive(task)` menunggu
+  task keyed yang sudah masuk dan menahan yang baru, tanpa mengubah `mutex(key,
+  task)`/`makeMutex` (upstream #3058; tanpa overload unkeyed/warning). Unit test
+  lulus; live WhatsApp NOT RUN.
 - Messaging: `requestLocation` (#3175) didukung lewat `generateWAMessageContent`
   (branch `hasNonNullishProperty(message, 'requestLocation')` →
   `requestLocationMessage`), backport upstream `8f3acd03`; proto sync targeted
