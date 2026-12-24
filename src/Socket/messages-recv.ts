@@ -1397,11 +1397,6 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			msgs.push(msg)
 		}
 
-		// if it's the primary jid sending the request
-		// just re-send the message to everyone
-		// prevents the first message decryption failure
-		const sendToAll = !jidDecode(participant)?.device
-
 		const sessionId = signalRepository.jidToSignalProtocolAddress(participant)
 		let injectedFromBundle = false
 
@@ -1467,7 +1462,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		}
 
 		if (!injectedFromBundle) {
-			await assertSessions([participant], true)
+			await assertSessions([participant])
 		}
 
 		if (isJidGroup(remoteJid)) {
@@ -1475,7 +1470,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		}
 
 		logger.debug(
-			{ participant, sendToAll, shouldRecreateSession, recreateReason, injectedFromBundle },
+			{ participant, shouldRecreateSession, recreateReason, injectedFromBundle },
 			'prepared session for retry resend'
 		)
 
@@ -1484,14 +1479,12 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 			if (msg && (await willSendMessageAgain(ids[i], participant))) {
 				await updateSendMessageAgainCount(ids[i], participant)
-				const msgRelayOpts: MessageRelayOptions = { messageId: ids[i] }
-
-				if (sendToAll) {
-					msgRelayOpts.useUserDevicesCache = false
-				} else {
-					msgRelayOpts.participant = {
+				// only the device that asked gets the resend, a primary phone too
+				const msgRelayOpts: MessageRelayOptions = {
+					messageId: ids[i],
+					participant: {
 						jid: participant,
-						count: +retryNode.attrs.count!
+						count: retryCount
 					}
 				}
 
@@ -1769,7 +1762,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 							}
 
 							acked = true
-							await sendMessageAck(node, NACK_REASONS.UnhandledError)
+							// The retry receipt already answers the stanza: WA Web sends nothing after it
+							// (WAWebHandleMsgSendReceipt). Ack only when no receipt went out, so the
+							// server does not keep redelivering the message.
+							await sendMessageAck(node)
 						})
 					}
 				} else {
@@ -2030,7 +2026,8 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		}
 
 		if (ignoreJid && ignoreJid !== S_WHATSAPP_NET && shouldIgnoreJid(ignoreJid)) {
-			await sendMessageAck(node, type === 'message' ? NACK_REASONS.UnhandledError : undefined)
+			// a plain ack: ignoring a chat is the user's choice, not a failure to report to the server
+			await sendMessageAck(node)
 			return
 		}
 
