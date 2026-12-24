@@ -14,6 +14,7 @@ export interface FurinaOrderItem { id: string; name: string; amount: number; qua
 
 export type FurinaButton =
 	| { type: 'reply'; id: string; text: string }
+	/** @deprecated Gunakan `sendList()` (listMessage SINGLE_SELECT) — varian ini memakai native_flow single_select yang disembunyikan di iPhone. */
 	| { type: 'list'; title: string; sections: FurinaSection[] }
 	| { type: 'url'; text: string; url: string; webview?: boolean }
 	| { type: 'call'; text: string; phone: string }

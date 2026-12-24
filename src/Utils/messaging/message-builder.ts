@@ -58,6 +58,12 @@ export interface ContactOptions {
 
 // ===== FURINA: MESSAGE BUILDER =====
 
+const warnDeprecatedListButton = () => {
+  console.warn(
+    '[furina-builder] addButton({ type: "list" }) sudah deprecated (native_flow single_select disembunyikan di iPhone); gunakan sendList() untuk listMessage product_list.'
+  )
+}
+
 export class MessageBuilder {
   private _content: any = {}
   private _options: MiscMessageGenerationOptions = {}
@@ -221,6 +227,9 @@ export class MessageBuilder {
   // ===== FURINA: BUTTON & CAROUSEL =====
 
   addButton(button: FurinaButton): this {
+    if (button.type === 'list') {
+      warnDeprecatedListButton()
+    }
     if (this._buttons.length >= FURINA_BUTTON_RULES.buttonsMax) {
       throw new Error('[furina-builder] maksimal ' + FURINA_BUTTON_RULES.buttonsMax + ' button per pesan')
     }
@@ -229,6 +238,9 @@ export class MessageBuilder {
   }
 
   addCard(card: CarouselCardOptions): this {
+    if (card.buttons.some(button => button.type === 'list')) {
+      warnDeprecatedListButton()
+    }
     if (this._cards.length >= FURINA_CAROUSEL_RULES.cardsMax) {
       throw new Error('[furina-builder] maksimal ' + FURINA_CAROUSEL_RULES.cardsMax + ' kartu per carousel')
     }
