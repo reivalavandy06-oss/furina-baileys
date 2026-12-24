@@ -256,23 +256,61 @@ describe('plain acks in message handling', () => {
 	})
 })
 
-describe('group sender key retry (baseline)', () => {
-	it('still resends a group message to the requesting device', async () => {
-		const client = setup()
+describe('group sender key retry', () => {
+	const PN_DEVICE = '5522222222222:3@s.whatsapp.net'
+	const OTHERS = { '222222222222222@lid': true, '333333333333333:3@lid': true }
+
+	/** the sender-key-memory of GROUP after the device asks for a retry */
+	const memoryAfterRetry = async (memory: Record<string, boolean>, requester: string, mapped = true) => {
+		const rows = new Map<string, unknown>([[`sender-key-memory/${GROUP}`, memory]])
+		if (mapped) {
+			rows.set('lid-mapping/5522222222222', '222222222222222')
+			rows.set('lid-mapping/222222222222222_reverse', '5522222222222')
+		}
+
+		const keys: KeysStore = {
+			get: async (type, ids) =>
+				Object.fromEntries(
+					ids.filter(id => rows.has(`${type}/${id}`)).map(id => [id, rows.get(`${type}/${id}`)])
+			),
+			set: async data => {
+				for (const [type, entries] of Object.entries(data)) {
+					for (const [id, value] of Object.entries(entries as Record<string, unknown>)) {
+						rows.set(`${type}/${id}`, value)
+					}
+				}
+			}
+		}
+		const client = setup({ keys })
 		try {
 			const receipt = retryReceipt('MSG_G', 1, [], GROUP)
-			receipt.attrs.participant = CONTACT_DEVICE
+			receipt.attrs.participant = requester
 			await client.receive(receipt)
-
-			const messages = await client.sent('message')
-			expect(messages).toHaveLength(1)
-			expect(messages[0]!.attrs.to).toBe(GROUP)
-			expect(messages[0]!.attrs.participant).toBe(CONTACT_DEVICE)
-			const content = messages[0]!.content as BinaryNode[]
-			expect(content.find(node => node.tag === 'enc')?.attrs.count).toBe('1')
-			expect([...new Set(client.encrypted.map(e => e.jid))]).toEqual([CONTACT_DEVICE])
+			await client.waitFor(nodes => nodes.some(node => node.tag === 'message' && node.attrs.id === 'MSG_G'))
+			return rows.get(`sender-key-memory/${GROUP}`)
 		} finally {
 			await client.end()
 		}
+	}
+
+	it('is forgotten only for the device that asked', async () => {
+		expect(await memoryAfterRetry({ ...OTHERS, [CONTACT_DEVICE]: true }, CONTACT_DEVICE)).toEqual(OTHERS)
+	})
+
+	it('is forgotten when the retry comes in the other addressing', async () => {
+		expect(await memoryAfterRetry({ ...OTHERS, [CONTACT_DEVICE]: true }, PN_DEVICE)).toEqual(OTHERS)
+	})
+
+	it('is kept for a LID that shares its digits with the phone number that asked', async () => {
+		const sameDigits = { '5522222222222:3@lid': true }
+		expect(await memoryAfterRetry({ ...sameDigits, [CONTACT_DEVICE]: true }, PN_DEVICE)).toEqual(sameDigits)
+	})
+
+	it('stays as it is when the device was not in it', async () => {
+		expect(await memoryAfterRetry(OTHERS, CONTACT_DEVICE)).toEqual(OTHERS)
+	})
+
+	it('is forgotten for everyone when the device cannot be matched', async () => {
+		expect(await memoryAfterRetry({ ...OTHERS, [CONTACT_DEVICE]: true }, PN_DEVICE, false)).toBeNull()
 	})
 })

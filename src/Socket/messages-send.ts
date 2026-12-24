@@ -1345,6 +1345,53 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		}
 	})
 
+	/**
+	 * The next group send gives this device the sender key again; the others keep theirs
+	 * (WAWebUpdateLocalSignalSession: markForgetSenderKey with the requester only).
+	 * If the device isn't listed and has no known LID/PN mapping, the whole group is reset instead.
+	 */
+	const forgetGroupSenderKey = async (groupJid: string, deviceJid: string) => {
+		const isLidJid = (jid: string) => !!isLidUser(jid) || !!isHostedLidUser(jid)
+		// local lid-mapping store only: a retry resend must not wait on USync when the mapping is missing
+		const lookupAlternate = async (): Promise<string | null> => {
+			const decoded = jidDecode(deviceJid)
+			if (!decoded) return null
+			const lidSide = isLidJid(deviceJid)
+			const key = lidSide ? `${decoded.user}_reverse` : decoded.user
+			const stored = await authState.keys.get('lid-mapping', [key])
+			const mappedUser = stored[key]
+			if (!mappedUser || typeof mappedUser !== 'string') return null
+			const devicePart = decoded.device ? `:${decoded.device}` : ''
+			return lidSide ? `${mappedUser}${devicePart}@s.whatsapp.net` : `${mappedUser}${devicePart}@lid`
+		}
+		const alternate = await lookupAlternate().catch(err => {
+			logger.warn({ err, deviceJid }, 'failed to map the device that needs the sender key')
+			return null
+		})
+		const isDevice = (jid: string) =>
+			[deviceJid, alternate].some(
+				device =>
+					!!device &&
+					// a LID can share its digits with someone else's phone number
+					isLidJid(jid) === isLidJid(device) &&
+					areJidsSameUser(jid, device) &&
+					(jidDecode(jid)?.device ?? 0) === (jidDecode(device)?.device ?? 0)
+			)
+
+		await encryptionMutex.mutex(`sender-key-memory:${groupJid}`, () =>
+			authState.keys.transaction(async () => {
+				const { [groupJid]: memory } = await authState.keys.get('sender-key-memory', [groupJid])
+				if (!memory) return
+				const kept = Object.fromEntries(Object.entries(memory).filter(([jid]) => !isDevice(jid)))
+				const found = Object.keys(kept).length < Object.keys(memory).length
+				// without a mapping the device may be listed under an address we can't match, so everyone gets the key again
+				if (found || !alternate) {
+					await authState.keys.set({ 'sender-key-memory': { [groupJid]: found ? kept : null } })
+				}
+			}, `sender-key-memory:${groupJid}`)
+		)
+	}
+
 	return {
 		...sock,
 		userDevicesCache,
@@ -1352,6 +1399,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		issuePrivacyTokens,
 		assertSessions,
 		relayMessage,
+		forgetGroupSenderKey,
 		sendReceipt,
 		sendReceipts,
 		readMessages,
