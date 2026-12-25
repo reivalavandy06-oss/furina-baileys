@@ -35,6 +35,11 @@ diubah oleh dokumen ini.
 - QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
   dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
   unit test lulus, verifikasi UI live NOT RUN.
+- Socket/messages kecil (#3310/#3316/#3317/#3272, #3308/#3307/#3303/#3322):
+  server ping reply, WebSocket close grace+terminate, flush event buffer saat
+  end, refresh reachout timelock 463; ptv/media cache reset, document
+  title/thumbnail/pageCount, quoted tanpa key/content. Unit test lulus, live
+  WhatsApp NOT RUN.
 - History sync PDO (#2853): atribut `privacy_sensitive="1"` hanya untuk
   `HISTORY_SYNC_ON_DEMAND`; unit test lulus, live WhatsApp NOT RUN.
 - Ditunda (fondasi belum ada di fork / butuh live test): placeholder resend

@@ -38,6 +38,18 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Socket lifecycle (backport upstream #3310, #3316, #3317, #3272): jawab
+  `urn:xmpp:ping` dari server dengan iq result; `close()` WebSocket dibatasi
+  grace 2 detik lalu `terminate()` (idempotent, timer unref); event buffer
+  di-flush saat `end()`; refresh reachout timelock saat ack 463 dengan cooldown
+  60 detik dan tidak melaporkan `reachoutTimeLock` untuk jawaban kosong. Unit
+  test lulus; live WhatsApp NOT RUN.
+- Messages/media (backport upstream #3308, #3307, #3303, #3322): video note
+  dianggap media dan cache media mereset field milik pesan (caption, context,
+  viewOnce, ptt, gif, backgroundArgb); dokumen mendukung `title`,
+  `jpegThumbnail`, `pageCount`; `quoted` tanpa `key` ditolak Boom 400 dan
+  `quoted` tanpa konten mengirim tanpa quote dengan warning logger. Unit test
+  lulus; live WhatsApp NOT RUN.
 - History sync peer request privacy (backport upstream #2853): stanza PDO
   `HISTORY_SYNC_ON_DEMAND` membawa atribut `privacy_sensitive="1"`; PDO lain
   tidak. Unit test lulus; live WhatsApp NOT RUN.
