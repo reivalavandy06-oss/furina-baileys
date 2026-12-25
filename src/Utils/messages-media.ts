@@ -27,6 +27,7 @@ import type {
 import { type BinaryNode, getBinaryNodeChild, getBinaryNodeChildBuffer, jidNormalizedUser } from '../WABinary'
 import { aesDecryptGCM, aesEncryptGCM, hkdf } from './crypto'
 import { generateMessageIDV2 } from './generics'
+import { headersForRedirect, toHeaderRecord } from './headers'
 import type { ILogger } from './logger'
 
 const getTmpFilesDirectory = () => tmpdir()
@@ -689,20 +690,10 @@ export const downloadEncryptedContent = async (
 
 	const endChunk = endByte ? toSmallestChunkSize(endByte || 0) + AES_CHUNK_SIZE : undefined
 
-	const headersInit = options?.headers ? options.headers : undefined
-	const headers: Record<string, string> = {
-		...(headersInit
-			? Array.isArray(headersInit)
-				? Object.fromEntries(headersInit)
-				: (headersInit as Record<string, string>)
-			: {}),
-		Origin: DEFAULT_ORIGIN
-	}
+	const headers = new Headers(options?.headers)
+	headers.set('Origin', DEFAULT_ORIGIN)
 	if (startChunk || endChunk) {
-		headers.Range = `bytes=${startChunk}-`
-		if (endChunk) {
-			headers.Range += endChunk
-		}
+		headers.set('Range', `bytes=${startChunk}-${endChunk ?? ''}`)
 	}
 
 	// download the message
@@ -868,7 +859,7 @@ export const uploadWithNodeHttp = async (
 							{
 								url: newUrl,
 								filePath,
-								headers,
+								headers: toHeaderRecord(headersForRedirect(headers, url, newUrl)),
 								timeoutMs,
 								agent
 							},
@@ -975,17 +966,12 @@ export const getWAUploadToServer = (
 		fileEncSha256B64 = encodeBase64EncodedStringForUpload(fileEncSha256B64)
 
 		// Prepare common headers
-		const customHeaders = (() => {
-			const hdrs = options?.headers
-			if (!hdrs) return {}
-			return Array.isArray(hdrs) ? Object.fromEntries(hdrs) : (hdrs as Record<string, string>)
-		})()
-
-		const headers = {
-			...customHeaders,
-			'Content-Type': 'application/octet-stream',
-			Origin: DEFAULT_ORIGIN
-		}
+		const requestHeaders = new Headers(options?.headers)
+		requestHeaders.set('Content-Type', 'application/octet-stream')
+		requestHeaders.set('Origin', DEFAULT_ORIGIN)
+		// set from the file by each uploader
+		requestHeaders.delete('Content-Length')
+		const headers = toHeaderRecord(requestHeaders)
 
 		for (const { hostname } of hosts) {
 			logger.debug(`uploading to "${hostname}"`)

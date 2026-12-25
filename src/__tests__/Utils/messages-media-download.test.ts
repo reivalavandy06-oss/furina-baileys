@@ -356,3 +356,86 @@ describe('media download MAC trailer', () => {
 		expect(result.equals(plaintext)).toBe(true)
 	})
 })
+
+describe('media download headers', () => {
+	let originalFetch: typeof globalThis.fetch
+	let tempFiles: string[]
+
+	beforeEach(() => {
+		originalFetch = globalThis.fetch
+		tempFiles = []
+	})
+
+	afterEach(async () => {
+		globalThis.fetch = originalFetch
+		for (const file of tempFiles) {
+			try {
+				await fs.unlink(file)
+			} catch {}
+		}
+	})
+
+	const createEncryptedMedia = async (plaintext: Buffer) => {
+		const encrypted = await encryptedStream(plaintext, 'image')
+		tempFiles.push(encrypted.encFilePath)
+		const ciphertextWithMac = await fs.readFile(encrypted.encFilePath)
+		return { ...encrypted, ciphertextWithMac }
+	}
+
+	const captureHeaders = (bytes: Buffer) => {
+		let captured: Headers | undefined
+		globalThis.fetch = (async (_input, init) => {
+			captured = new Headers(init?.headers)
+			return new Response(new Uint8Array(bytes))
+		}) as typeof fetch
+		return () => captured
+	}
+
+	const readStream = async (stream: AsyncIterable<Buffer | Uint8Array>) => {
+		const chunks: Buffer[] = []
+		for await (const chunk of stream) {
+			chunks.push(Buffer.from(chunk))
+		}
+		return Buffer.concat(chunks)
+	}
+
+	it('preserves Headers instances including custom headers', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		const headers = captureHeaders(ciphertextWithMac)
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image', {
+			endByte: 40,
+			options: { headers: new Headers({ 'X-Custom-Header': 'custom-value' }) }
+		})
+		const result = await readStream(stream)
+
+		expect(result.equals(plaintext.subarray(0, 40))).toBe(true)
+		expect(headers()?.get('x-custom-header')).toBe('custom-value')
+		expect(headers()?.get('origin')).toBe('https://web.whatsapp.com')
+		expect(headers()?.get('range')).toBe('bytes=0-48')
+	})
+
+	it('replaces lowercase origin and range headers instead of duplicating them', async () => {
+		const plaintext = randomBytes(256)
+		const { mediaKey, ciphertextWithMac } = await createEncryptedMedia(plaintext)
+		const headers = captureHeaders(ciphertextWithMac)
+
+		const stream = await downloadContentFromMessage({ mediaKey, directPath: '/v/test' }, 'image', {
+			endByte: 40,
+			options: {
+				headers: {
+					origin: 'https://other.example',
+					range: 'bytes=0-10',
+					'X-Trace': 'trace-1'
+				}
+			}
+		})
+		const result = await readStream(stream)
+
+		expect(result.equals(plaintext.subarray(0, 40))).toBe(true)
+		expect(headers()?.get('origin')).toBe('https://web.whatsapp.com')
+		expect(headers()?.get('range')).toBe('bytes=0-48')
+		expect(headers()?.get('x-trace')).toBe('trace-1')
+	})
+})
