@@ -662,6 +662,18 @@ export const makeSocket = (config: SocketConfig) => {
 		}
 	}
 
+	let didStartBuffer = false
+	/** These events were already acked, so the server won't send them again on the next connection */
+	const releaseBufferedEvents = () => {
+		didStartBuffer = false
+		try {
+			ev.flush()
+		} catch (err) {
+			// a listener threw; the close still has to be reported
+			logger.error({ err }, 'error in releasing buffered events')
+		}
+	}
+
 	const end = async (error: Error | undefined) => {
 		if (closed) {
 			logger.trace({ trace: error?.stack }, 'connection already closed')
@@ -694,6 +706,8 @@ export const makeSocket = (config: SocketConfig) => {
 				logger.error({ err }, 'error in socket end handler')
 			}
 		}
+
+		releaseBufferedEvents()
 
 		ev.emit('connection.update', {
 			connection: 'close',
@@ -1125,7 +1139,6 @@ const getPairingCodePlatform = (browser: string[]) => {
 		}
 	})
 
-	let didStartBuffer = false
 	process.nextTick(() => {
 		if (creds.me?.id) {
 			// start buffering important events
@@ -1144,6 +1157,7 @@ const getPairingCodePlatform = (browser: string[]) => {
 
 		logger.info(`handled ${offlineNotifs} offline messages/notifications`)
 		if (didStartBuffer) {
+			didStartBuffer = false
 			ev.flush()
 			logger.trace('flushed events for initial buffer')
 		}
