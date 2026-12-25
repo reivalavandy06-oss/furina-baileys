@@ -3,6 +3,8 @@ import { DEFAULT_ORIGIN } from '../../Defaults'
 import { toHeaderRecord } from '../../Utils/headers'
 import { AbstractSocketClient } from './types'
 
+const CLOSE_GRACE_MS = 2_000
+
 export class WebSocketClient extends AbstractSocketClient {
 	protected socket: WebSocket | null = null
 
@@ -42,23 +44,62 @@ export class WebSocketClient extends AbstractSocketClient {
 	}
 
 	async close() {
-		if (!this.socket) {
+		const socket = this.socket
+		if (!socket) {
 			return
 		}
 
-		const closePromise = new Promise<void>(resolve => {
-			this.socket?.once('close', resolve)
+		if (socket.readyState === WebSocket.CLOSED) {
+			if (this.socket === socket) {
+				this.socket = null
+			}
+
+			return
+		}
+
+		await new Promise<void>(resolve => {
+			let settled = false
+			const finish = () => {
+				if (settled) {
+					return
+				}
+
+				settled = true
+				clearTimeout(graceTimer)
+				socket.off('close', finish)
+				resolve()
+			}
+
+			// ws waits 30s for a peer's close frame before force-closing; on a half-open
+			// TCP connection that stalls end()/reconnect for 30s. Terminate after a short grace window.
+			const graceTimer = setTimeout(() => {
+				socket.terminate()
+				if (socket.readyState === WebSocket.CLOSED) {
+					finish()
+				}
+			}, CLOSE_GRACE_MS)
+			graceTimer.unref?.()
+
+			socket.once('close', finish)
+			socket.close()
+
+			if (socket.readyState === WebSocket.CLOSED) {
+				finish()
+			}
 		})
 
-		this.socket.close()
-
-		await closePromise
-
-		this.socket = null
+		if (this.socket === socket) {
+			this.socket = null
+		}
 	}
 	send(str: string | Uint8Array, cb?: (err?: Error) => void): boolean {
-		this.socket?.send(str, cb)
+		if (!this.socket) {
+			cb?.(new Error('WebSocket is not open'))
+			return false
+		}
 
-		return Boolean(this.socket)
+		this.socket.send(str, cb)
+
+		return true
 	}
 }

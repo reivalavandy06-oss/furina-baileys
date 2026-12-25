@@ -1,7 +1,11 @@
+import { createHash } from 'crypto'
 import * as http from 'http'
 import type { AddressInfo } from 'net'
 import { WebSocketClient } from '../../../Socket/Client/websocket'
+import type { Duplex } from 'stream'
 import type { SocketConfig } from '../../../Types'
+
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 describe('WebSocketClient', () => {
 	let server: http.Server | undefined
@@ -35,5 +39,69 @@ describe('WebSocketClient', () => {
 		client.connect()
 
 		expect(await received).toMatchObject({ 'x-trace': 'trace-1', origin: 'https://web.whatsapp.com' })
+	})
+
+	it('terminates and resolves close() promptly when a peer stops answering close frames', async () => {
+		const peerSockets: Duplex[] = []
+		server = http.createServer()
+		server.on('upgrade', (req, socket) => {
+			peerSockets.push(socket)
+			const key = req.headers['sec-websocket-key']
+			const accept = createHash('sha1').update(`${key}${WS_GUID}`).digest('base64')
+			socket.write(
+				'HTTP/1.1 101 Switching Protocols\r\n' +
+					'Upgrade: websocket\r\n' +
+					'Connection: Upgrade\r\n' +
+					`Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+			)
+			// Blackhole the server side: never reply to WebSocket close frames
+			socket.pause()
+		})
+		await new Promise<void>(resolve => server!.listen(0, '127.0.0.1', resolve))
+		const { port } = server.address() as AddressInfo
+
+		const client = new WebSocketClient(new URL(`ws://127.0.0.1:${port}/ws/chat`), {
+			connectTimeoutMs: 20_000
+		} as SocketConfig)
+
+		try {
+			await new Promise<void>((resolve, reject) => {
+				client.once('open', resolve)
+				client.once('error', reject)
+				client.connect()
+			})
+
+			const started = Date.now()
+			let timer: ReturnType<typeof setTimeout> | undefined
+			try {
+				await Promise.race([
+					client.close(),
+					new Promise<never>((_, reject) => {
+						timer = setTimeout(() => reject(new Error('close() stalled waiting for dead peer')), 4_000)
+					})
+				])
+			} finally {
+				clearTimeout(timer)
+			}
+
+			expect(Date.now() - started).toBeLessThan(4_000)
+			expect(client.isClosed).toBe(true)
+		} finally {
+			for (const s of peerSockets) s.destroy()
+		}
+	})
+
+	it('fails send without a socket instead of throwing', () => {
+		const client = new WebSocketClient(new URL('ws://127.0.0.1/ws/chat'), {
+			connectTimeoutMs: 20_000
+		} as SocketConfig)
+		const error = new Error('not called')
+		let got: Error | undefined
+		const ok = client.send('hello', err => {
+			got = err
+		})
+		expect(ok).toBe(false)
+		expect(got).toBeInstanceOf(Error)
+		expect(error.message).toBe('not called')
 	})
 })
