@@ -685,4 +685,15 @@ describe('getAudioWaveform audio-decode compatibility', () => {
 		expect(waveform).toBeUndefined()
 		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Decoded audio has no channel data'))
 	})
+
+	it('passes audio-decode only the audio, when the buffer is a slice of a larger one', async () => {
+		decodedAudio = { channelData: [new Float32Array(128).fill(0.5)], sampleRate: 48000 }
+		const pool = Buffer.concat([Buffer.from('other data'), Buffer.from('RIFF....WAVE')])
+
+		await getAudioWaveform(pool.subarray(10))
+
+		// audio-decode reads the whole ArrayBuffer behind the view it gets
+		const [view] = decodeMock.mock.calls.at(-1) as unknown as [Uint8Array]
+		expect(Buffer.from(view.buffer).toString('latin1')).toBe('RIFF....WAVE')
+	})
 })

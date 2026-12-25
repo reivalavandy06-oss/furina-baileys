@@ -317,7 +317,9 @@ export async function getAudioWaveform(buffer: Buffer | string | Readable, logge
 			audioData = await toBuffer(buffer)
 		}
 
-		const audioBuffer = await decoder(audioData)
+		// audio-decode reads the whole ArrayBuffer behind the view it gets, so pass a copy that starts
+		// at the audio: a Buffer can be a slice of Node's shared pool, with other bytes in front of it
+		const audioBuffer = await decoder(new Uint8Array(audioData))
 
 		const rawData = firstChannelData(audioBuffer)
 		const samples = 64 // Number of samples we want to have in our final data set
