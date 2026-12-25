@@ -35,6 +35,12 @@ diubah oleh dokumen ini.
 - QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
   dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
   unit test lulus, verifikasi UI live NOT RUN.
+- History sync PDO (#2853): atribut `privacy_sensitive="1"` hanya untuk
+  `HISTORY_SYNC_ON_DEMAND`; unit test lulus, live WhatsApp NOT RUN.
+- Ditunda (fondasi belum ada di fork / butuh live test): placeholder resend
+  guards #3142 + upsert-buffer #3156 (fork masih memakai placeholder resend
+  lama tanpa lock manager/absorbedMessageChanges), dan media readers #3240
+  (modul `audio-duration.ts` belum ada di fork). Jangan dianggap sudah tersedia.
 - Pairing code: lifecycle pairing-code fix (backport `fa33f59699` #3104 +
   `6b5b9b0d8b` #3016) — reconnect memakai registration node saat pairing pending,
   guard stage `primary_hello` + ack reference-only, nonce 1 byte, `companion_hello`

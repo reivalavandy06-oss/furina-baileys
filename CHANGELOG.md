@@ -38,6 +38,9 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- History sync peer request privacy (backport upstream #2853): stanza PDO
+  `HISTORY_SYNC_ON_DEMAND` membawa atribut `privacy_sensitive="1"`; PDO lain
+  tidak. Unit test lulus; live WhatsApp NOT RUN.
 - Retry budget hardening (backport upstream #3107 + #3149 + #3084): counter retry
   memakai fallback participant (`remoteJid`/`from`), restore count durable dari
   `msgRetryCounterCache` sebelum increment, counter exhausted tidak dihapus,
