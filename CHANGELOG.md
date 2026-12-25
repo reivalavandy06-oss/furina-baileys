@@ -38,6 +38,12 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Receipts (backport upstream #3304): `handleReceipt` memakai `senderJid` dan
+  deteksi LID/hosted-LID; receipt own-device untuk `status@broadcast` tetap
+  memakai `from` dan mengikuti `shouldIgnoreJid`.
+- Version fetch (backport upstream #3266): `fetchLatestBaileysVersion` dan
+  `fetchLatestWaWebVersion` memakai timeout `AbortSignal` 10 detik dan menghormati
+  `options.signal`. Unit test lulus; live WhatsApp NOT RUN.
 - Groups (backport upstream #3320): `groupFetchAllParticipating` mengenali
   grup `truncated` dan mengambil ulang per batch 50.000 peserta
   (`get_participating_groups_paginated`), `groupAcceptInvite` menerima

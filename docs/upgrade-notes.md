@@ -35,6 +35,9 @@ diubah oleh dokumen ini.
 - QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
   dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
   unit test lulus, verifikasi UI live NOT RUN.
+- Receipts/version fetch (#3304/#3266): deteksi LID/hosted-LID dan
+  status@broadcast receipt; timeout AbortSignal 10s untuk fetch versi; unit test
+  lulus, live WhatsApp NOT RUN.
 - Groups (#3320/#3314): batch fetch participating groups truncated (50k
   peserta), accept invite membership approval, revoke error check, timestamp
   opsional; group invite `groupType` + `jpegThumbnail` best-effort; unit test
