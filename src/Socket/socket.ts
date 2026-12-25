@@ -113,14 +113,16 @@ export const makeSocket = (config: SocketConfig) => {
 		)
 	}
 
-	const url = typeof waWebSocketUrl === 'string' ? new URL(waWebSocketUrl) : waWebSocketUrl
+	const url = new URL(waWebSocketUrl)
 
 	if (config.mobile || url.protocol === 'tcp:') {
 		throw new Boom('Mobile API is not supported anymore', { statusCode: DisconnectReason.loggedOut })
 	}
 
-	if (url.protocol === 'wss' && authState?.creds?.routingInfo) {
-		url.searchParams.append('ED', authState.creds.routingInfo.toString('base64url'))
+	// Only the default endpoint should inherit account routing data. Leave custom URLs untouched.
+	const route = authState?.creds?.routingInfo
+	if (url.href === 'wss://web.whatsapp.com/ws/chat' && Buffer.isBuffer(route) && route.length) {
+		url.searchParams.set('ED', route.toString('base64url'))
 	}
 
 	/** ephemeral key pair used to encrypt/decrypt communication. Unique for each connection */
@@ -984,10 +986,10 @@ const getPairingCodePlatform = (browser: string[]) => {
 			const ref = (refNode.content as Buffer).toString('utf-8')
 			const qr = buildPairingQRData(ref, noiseKeyB64, identityKeyB64, advB64, browser)
 
-			ev.emit('connection.update', { qr })
-
+			// set before the QR goes out: a listener may close the socket, which clears this timer
 			qrTimer = setTimeout(genPairQR, qrMs)
 			qrMs = qrTimeout || 20_000 // shorter subsequent qrs
+			ev.emit('connection.update', { qr })
 		}
 
 		genPairQR()
