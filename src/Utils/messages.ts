@@ -64,7 +64,9 @@ type MediaUploadData = {
 	seconds?: number
 	gifPlayback?: boolean
 	fileName?: string
-	jpegThumbnail?: string
+	title?: string
+	jpegThumbnail?: string | Uint8Array
+	pageCount?: number
 	mimetype?: string
 	width?: number
 	height?: number
@@ -72,6 +74,18 @@ type MediaUploadData = {
 	backgroundArgb?: number
 	isAnimated?: boolean
 }
+
+/** Fields of one message, which a later message with the same cached file must not get */
+const CACHED_MESSAGE_FIELDS = [
+	'caption',
+	'contextInfo',
+	'annotations',
+	'interactiveAnnotations',
+	'viewOnce',
+	'ptt',
+	'gifPlayback',
+	'backgroundArgb'
+]
 
 const MIMETYPE_MAP: { [T in MediaType]?: string } = {
 	image: 'image/jpeg',
@@ -159,8 +173,21 @@ export const prepareWAMessageMedia = async (
 		!!options.mediaCache &&
 		mediaType + ':' + uploadData.media.url.toString()
 
-	if (mediaType === 'document' && !uploadData.fileName) {
-		uploadData.fileName = 'file'
+	if (mediaType === 'document') {
+		if (!uploadData.fileName) {
+			uploadData.fileName = 'file'
+		}
+
+		// WA Web sends the file name as the title too
+		uploadData.title ??= uploadData.fileName
+		if (typeof uploadData.jpegThumbnail === 'string') {
+			uploadData.jpegThumbnail = Buffer.from(uploadData.jpegThumbnail, 'base64')
+		}
+
+		if (uploadData.pageCount !== undefined && !Number.isFinite(uploadData.pageCount)) {
+			// not deleted, so it also replaces the count of a cached upload
+			uploadData.pageCount = undefined
+		}
 	}
 
 	if (!uploadData.mimetype) {
@@ -173,9 +200,20 @@ export const prepareWAMessageMedia = async (
 			logger?.debug({ cacheableKey }, 'got media cache hit')
 
 			const obj = proto.Message.decode(mediaBuff)
-			const key = `${mediaType}Message`
+			// a video note is cached as `ptvMessage`
+			const cached = (obj.ptvMessage ?? obj[`${mediaType}Message` as keyof proto.Message]) as Record<string, unknown>
 
-			Object.assign(obj[key as keyof proto.Message]!, { ...uploadData, media: undefined })
+			// these belong to the message that uploaded the file, not to the file
+			for (const field of CACHED_MESSAGE_FIELDS) {
+				delete cached[field]
+			}
+
+			Object.assign(cached, { ...uploadData, media: undefined })
+			if (mediaType === 'video') {
+				delete obj.videoMessage
+				delete obj.ptvMessage
+				;(obj as unknown as Record<string, unknown>)[uploadData.ptv ? 'ptvMessage' : 'videoMessage'] = cached
+			}
 
 			return obj
 		}
@@ -750,16 +788,24 @@ export const generateWAMessageFromContent = (
 	const key = getContentType(innerMessage)! as Exclude<keyof proto.IMessage, 'conversation'>
 	const timestamp = unixTimestampSeconds(options.timestamp)
 	const { quoted, userJid } = options
+	if (quoted && !quoted.key) {
+		throw new Boom('quoted needs the `key` and `message` of the message to reply to', { statusCode: 400 })
+	}
 
 	if (quoted && !isJidNewsletter(jid)) {
+		const normalizedQuoted = normalizeMessageContent(quoted.message)
+		const msgType = getContentType(normalizedQuoted)
+		if (!normalizedQuoted || !msgType) {
+			options.logger?.warn(
+				{ quotedId: quoted.key.id },
+				'sending without the quote: `quoted` has no content in `message`; pass the whole WAMessage'
+			)
+		} else {
 		const participant = quoted.key.fromMe
 			? userJid // TODO: Add support for LIDs
 			: quoted.participant || quoted.key.participant || quoted.key.remoteJid
 
-		let quotedMsg = normalizeMessageContent(quoted.message)!
-		const msgType = getContentType(quotedMsg)!
-		// strip any redundant properties
-		quotedMsg = proto.Message.create({ [msgType]: quotedMsg[msgType] })
+		let quotedMsg = proto.Message.create({ [msgType]: normalizedQuoted[msgType] })
 
 		const quotedContent = quotedMsg[msgType]
 		if (typeof quotedContent === 'object' && quotedContent && 'contextInfo' in quotedContent) {
@@ -768,7 +814,7 @@ export const generateWAMessageFromContent = (
 
 		// WA Web quotes a sound sticker without its sound (WAWebStickersGenerateStickerMessageProto)
 		if (quotedMsg.stickerMessage?.audioMessage) {
-			quotedMsg.stickerMessage = { ...quotedMsg.stickerMessage, audioMessage: undefined }
+			quotedMsg.stickerMessage = { ...quotedMsg.stickerMessage, audioMessage: undefined } as typeof quotedMsg.stickerMessage
 		}
 
 		const contextInfo: proto.IContextInfo =
@@ -786,6 +832,7 @@ export const generateWAMessageFromContent = (
 		if (contextInfo && innerMessage[key]) {
 			/* @ts-ignore */
 			innerMessage[key].contextInfo = contextInfo
+		}
 		}
 	}
 
@@ -1182,6 +1229,7 @@ export const assertMediaContent = (content: proto.IMessage | null | undefined) =
 		content?.documentMessage ||
 		content?.imageMessage ||
 		content?.videoMessage ||
+		content?.ptvMessage ||
 		content?.audioMessage ||
 		content?.stickerMessage
 	if (!mediaContent) {

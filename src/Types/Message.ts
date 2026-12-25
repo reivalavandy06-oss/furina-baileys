@@ -206,7 +206,14 @@ export type AnyMediaMessageContent = (
 			mimetype: string
 			fileName?: string
 			caption?: string
-	  } & Contextable)
+			/** display title of the document; defaults to `fileName` as WhatsApp Web does */
+			title?: string
+			/** JPEG thumbnail bytes or base64 string */
+			jpegThumbnail?: string | Uint8Array
+			/** number of pages (e.g. for PDF documents) */
+			pageCount?: number
+	  } & Mentionable &
+			Contextable)
 ) & { mimetype?: string } & Editable & {
 		/** key of the parent albumMessage to associate this media with */
 		albumParentKey?: WAMessageKey
@@ -341,7 +348,10 @@ export type MiscMessageGenerationOptions = MinimalRelayOptions & {
 	timestamp?: Date
 	/** mark the message as AI-generated (injects botMetadata into messageContextInfo) */
 	ai?: boolean
-	/** the message you want to quote */
+	/**
+	 * The message to reply to: its `key`, and its content in `message`. Without content there is nothing to
+	 * quote, so the message goes out without the quote and the `logger`, if there is one, gets a warning.
+	 */
 	quoted?: WAMessage
 	/** disappearing messages settings */
 	ephemeralExpiration?: number | string
@@ -358,6 +368,8 @@ export type MiscMessageGenerationOptions = MinimalRelayOptions & {
 }
 export type MessageGenerationOptionsFromContent = MiscMessageGenerationOptions & {
 	userJid: string
+	/** Gets a warning when the quote is left out. */
+	logger?: ILogger
 }
 
 export type WAMediaUploadFunction = (
