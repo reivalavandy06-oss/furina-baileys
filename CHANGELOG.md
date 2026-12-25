@@ -38,6 +38,14 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Groups (backport upstream #3320): `groupFetchAllParticipating` mengenali
+  grup `truncated` dan mengambil ulang per batch 50.000 peserta
+  (`get_participating_groups_paginated`), `groupAcceptInvite` menerima
+  `membership_approval_request`, `groupRevokeInviteV4` memeriksa error peserta,
+  dan `descTime`/`subjectTime`/`creation` opsional.
+- Group invite (backport upstream #3314): `groupInvite` mendukung `groupType`
+  dan `jpegThumbnail` (bytes/base64), fetch foto profil grup best-effort dan
+  error-nya tidak menggagalkan kirim. Unit test lulus; live WhatsApp NOT RUN.
 - Socket lifecycle (backport upstream #3310, #3316, #3317, #3272): jawab
   `urn:xmpp:ping` dari server dengan iq result; `close()` WebSocket dibatasi
   grace 2 detik lalu `terminate()` (idempotent, timer unref); event buffer

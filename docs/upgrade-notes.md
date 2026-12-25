@@ -35,6 +35,10 @@ diubah oleh dokumen ini.
 - QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
   dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
   unit test lulus, verifikasi UI live NOT RUN.
+- Groups (#3320/#3314): batch fetch participating groups truncated (50k
+  peserta), accept invite membership approval, revoke error check, timestamp
+  opsional; group invite `groupType` + `jpegThumbnail` best-effort; unit test
+  lulus, live WhatsApp NOT RUN.
 - Socket/messages kecil (#3310/#3316/#3317/#3272, #3308/#3307/#3303/#3322):
   server ping reply, WebSocket close grace+terminate, flush event buffer saat
   end, refresh reachout timelock 463; ptv/media cache reset, document
