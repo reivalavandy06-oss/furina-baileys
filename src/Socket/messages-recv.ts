@@ -53,7 +53,7 @@ import {
 	xmppPreKey,
 	xmppSignedPreKey
 } from '../Utils'
-import { makeMutex } from '../Utils/make-mutex'
+import { makeKeyedMutex, makeMutex } from '../Utils/make-mutex'
 import { makeOfflineNodeProcessor, type MessageType } from '../Utils/offline-node-processor'
 import { buildAckStanza } from '../Utils/stanza-ack'
 import {
@@ -212,6 +212,21 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 	/** this mutex ensures that each retryRequest will wait for the previous one to finish */
 	const retryMutex = makeMutex()
+
+	/** per-(msgId, participant) lock for retry counter read-modify-write */
+
+	const retryLocks = makeKeyedMutex()
+
+	const retryLockRef = (id: string, participant: string) => `${id}:${participant}`
+	/** increment the durable retry/message-again counter for an id under its lock */
+	const incrementRetryAndGet = async (id: string, participant: string) => {
+		const key = `${id}:${participant}`
+		return retryLocks.mutex(retryLockRef(id, participant), async () => {
+			const next = ((await msgRetryCache.get<number>(key)) ?? 0) + 1
+			await msgRetryCache.set(key, next)
+			return next
+		})
+	}
 
 	const msgRetryCache =
 		config.msgRetryCounterCache ||
@@ -640,36 +655,44 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		const { key: msgKey } = fullMessage
 		const msgId = msgKey.id!
 
+		// `String(undefined)` would yield the literal `'undefined'`, collapsing every
+		// participant-less stanza into one cache + lock bucket and breaking the
+		// per-(msgId, participant) isolation the retry counter relies on. Fall back to
+		// remoteJid, then to the stanza-level `from` attribute, which are always present.
+		const retryParticipant = msgKey?.participant ?? msgKey?.remoteJid ?? node.attrs.from!
+		const key = `${msgId}:${retryParticipant}`
+
+		// An exhausted counter is kept until it expires. Clearing it would let the next
+		// delivery of the same message start a new round of retries.
+		let retryCount: number
 		if (messageRetryManager) {
-			// Check if we've exceeded max retries using the new system
-			if (messageRetryManager.hasExceededMaxRetries(msgId)) {
-				logger.debug({ msgId }, 'reached retry limit with new retry manager, clearing')
+			const attempt = await retryLocks.mutex(retryLockRef(msgId, retryParticipant), async () => {
+				// the durable count outlives the in-memory one, e.g. across a reconnect
+				messageRetryManager.restoreRetryCount(msgId, (await msgRetryCache.get<number>(key)) ?? 0)
+				if (messageRetryManager.hasExceededMaxRetries(msgId)) {
+					return { proceed: false, count: messageRetryManager.getRetryCount(msgId) }
+				}
+
+				const count = messageRetryManager.incrementRetryCount(msgId)
+				await msgRetryCache.set(key, count)
+				return { proceed: true, count }
+			})
+			if (!attempt.proceed) {
+				logger.debug({ msgId, count: attempt.count }, 'reached retry limit with new retry manager')
 				messageRetryManager.markRetryFailed(msgId)
 				return
 			}
 
-			// Increment retry count using new system
-			const retryCount = messageRetryManager.incrementRetryCount(msgId)
-
-			// Use the new retry count for the rest of the logic
-			const key = `${msgId}:${msgKey?.participant}`
-			await msgRetryCache.set(key, retryCount)
+			retryCount = attempt.count
 		} else {
-			// Fallback to old system
-			const key = `${msgId}:${msgKey?.participant}`
-			let retryCount = (await msgRetryCache.get<number>(key)) || 0
-			if (retryCount >= maxMsgRetryCount) {
-				logger.debug({ retryCount, msgId }, 'reached retry limit, clearing')
-				await msgRetryCache.del(key)
+			const next = await incrementRetryAndGet(msgId, retryParticipant)
+			if (next > maxMsgRetryCount) {
+				logger.debug({ retryCount: next, msgId }, 'reached retry limit')
 				return
 			}
 
-			retryCount += 1
-			await msgRetryCache.set(key, retryCount)
+			retryCount = next
 		}
-
-		const key = `${msgId}:${msgKey?.participant}`
-		const retryCount = (await msgRetryCache.get<number>(key)) || 1
 
 		const { account, signedPreKey, signedIdentityKey: identityKey } = authState.creds
 		const fromJid = node.attrs.from!
@@ -1362,14 +1385,28 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 	const willSendMessageAgain = async (id: string, participant: string) => {
 		const key = `${id}:${participant}`
-		const retryCount = (await msgRetryCache.get<number>(key)) || 0
+		const retryCount = (await msgRetryCache.get<number>(key)) ?? 0
 		return retryCount < maxMsgRetryCount
 	}
 
 	const updateSendMessageAgainCount = async (id: string, participant: string) => {
-		const key = `${id}:${participant}`
-		const newValue = ((await msgRetryCache.get<number>(key)) || 0) + 1
-		await msgRetryCache.set(key, newValue)
+		await incrementRetryAndGet(id, participant)
+	}
+
+	/**
+	 * Checks and charges the resend budget once per id of a retry receipt and returns the ids that may be resent.
+	 * Each id has its own budget, so an exhausted first id of a batched receipt does not block the others.
+	 */
+	const acceptRetryIds = async (ids: string[], participant: string) => {
+		const accepted: string[] = []
+		for (const id of ids) {
+			if (id && (await willSendMessageAgain(id, participant))) {
+				await updateSendMessageAgainCount(id, participant)
+				accepted.push(id)
+			}
+		}
+
+		return accepted
 	}
 
 	const sendMessagesAgain = async (
@@ -1496,8 +1533,8 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		for (const [i, msg] of msgs.entries()) {
 			if (!ids[i]) continue
 
-			if (msg && (await willSendMessageAgain(ids[i], participant))) {
-				await updateSendMessageAgainCount(ids[i], participant)
+			// every id was checked and charged once by `acceptRetryIds` before it got here
+			if (msg) {
 				// only the device that asked gets the resend, a primary phone too
 				const msgRelayOpts: MessageRelayOptions = {
 					messageId: ids[i],
@@ -1577,23 +1614,23 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 						// correctly set who is asking for the retry
 						key.participant = key.participant || attrs.from
 						const retryNode = getBinaryNodeChild(node, 'retry')
-						if (ids[0] && key.participant && (await willSendMessageAgain(ids[0], key.participant))) {
-							if (key.fromMe) {
-								try {
-									await updateSendMessageAgainCount(ids[0], key.participant)
-									logger.debug({ attrs, key }, 'recv retry request')
-									await sendMessagesAgain(key, ids, retryNode!, node)
-								} catch (error: unknown) {
-									logger.error(
-										{ key, ids, trace: error instanceof Error ? error.stack : 'Unknown error' },
-										'error in sending message again'
-									)
+						if (!key.fromMe) {
+							logger.info({ attrs, key }, 'recv retry for not fromMe message')
+						} else if (key.participant) {
+							try {
+								const acceptedIds = await acceptRetryIds(ids, key.participant)
+								if (acceptedIds.length) {
+									logger.debug({ attrs, key, ids: acceptedIds }, 'recv retry request')
+									await sendMessagesAgain(key, acceptedIds, retryNode!, node)
+								} else {
+									logger.info({ attrs, key }, 'will not send message again, as sent too many times')
 								}
-							} else {
-								logger.info({ attrs, key }, 'recv retry for not fromMe message')
+							} catch (error: unknown) {
+								logger.error(
+									{ key, ids, trace: error instanceof Error ? error.stack : 'Unknown error' },
+									'error in sending message again'
+								)
 							}
-						} else {
-							logger.info({ attrs, key }, 'will not send message again, as sent too many times')
 						}
 					}
 				})
