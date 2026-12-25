@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache'
 import { LRUCacheStore } from '../Utils/cache-store'
 import { Boom } from '@hapi/boom'
 import { randomBytes } from 'crypto'
@@ -77,6 +78,7 @@ import {
 	getBinaryNodeChildString,
 	getBinaryNodeChildUInt,
 	isHostedLidUser,
+	isHostedPnUser,
 	isJidBroadcast,
 	isJidGroup,
 	isJidMetaAI,
@@ -1439,6 +1441,51 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		return accepted
 	}
 
+	/** fallback base-key cache for repeated retries when messageRetryManager is disabled */
+	const fallbackBaseKeys = new LRUCache<string, Uint8Array>({
+		max: 1024,
+		ttl: 15 * 60 * 1000,
+		ttlAutopurge: true
+	})
+
+	const saveRetryBaseKey = (addr: string, id: string, baseKey: Uint8Array) => {
+		if (messageRetryManager) {
+			messageRetryManager.saveBaseKey(addr, id, baseKey)
+		} else {
+			fallbackBaseKeys.set(`${addr}:${id}`, baseKey)
+		}
+	}
+
+	const hasSameRetryBaseKey = (addr: string, id: string, baseKey: Uint8Array): boolean => {
+		if (messageRetryManager) {
+			return messageRetryManager.hasSameBaseKey(addr, id, baseKey)
+		}
+
+		const stored = fallbackBaseKeys.get(`${addr}:${id}`)
+		if (stored?.length !== baseKey.length) return false
+		for (let i = 0; i < stored.length; i++) {
+			if (stored[i] !== baseKey[i]) return false
+		}
+
+		return true
+	}
+
+	const deleteRetryBaseKey = (addr: string, id: string) => {
+		if (messageRetryManager) {
+			messageRetryManager.deleteBaseKey(addr, id)
+		} else {
+			fallbackBaseKeys.delete(`${addr}:${id}`)
+		}
+	}
+
+	const resolveCanonicalSessionId = async (jid: string): Promise<string> => {
+		const canonical =
+			isPnUser(jid) || isHostedPnUser(jid)
+				? (await signalRepository.lidMapping.getLIDForPN(jid).catch(() => null)) || jid
+				: jid
+		return signalRepository.jidToSignalProtocolAddress(canonical)
+	}
+
 	const sendMessagesAgain = async (
 		key: WAMessageKey,
 		ids: string[],
@@ -1483,17 +1530,37 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			msgs.push(msg)
 		}
 
-		const sessionId = signalRepository.jidToSignalProtocolAddress(participant)
 		let injectedFromBundle = false
+		const isOfflineRetry = receiptNode.attrs.offline !== undefined
 
 		const bundle = extractE2ESessionFromRetryReceipt(receiptNode)
 		if (bundle) {
-			try {
-				await signalRepository.injectE2ESession({ jid: participant, session: bundle })
-				injectedFromBundle = true
-				logger.debug({ participant, retryCount }, 'injected session from retry receipt key bundle')
-			} catch (error) {
-				logger.warn({ error, participant }, 'failed to inject session from retry receipt')
+			let allowInject = true
+			if (isOfflineRetry) {
+				// WAWebProcessRetryKeyBundle: an offline retry bundle may be stale after a reinstall;
+				// only inject it when we already have a session with a matching registrationId.
+				const existingInfo = await signalRepository.getSessionInfo(participant)
+				if (!existingInfo) {
+					logger.debug({ participant, retryCount }, 'skipping offline retry key bundle without local session')
+					allowInject = false
+				} else if (existingInfo.registrationId !== 0 && existingInfo.registrationId !== bundle.registrationId) {
+					logger.info(
+						{ participant, stored: existingInfo.registrationId, received: bundle.registrationId },
+						'reg id mismatch on offline retry bundle, deleting stale session instead of injecting'
+					)
+					await signalRepository.deleteSession([participant])
+					allowInject = false
+				}
+			}
+
+			if (allowInject) {
+				try {
+					await signalRepository.injectE2ESession({ jid: participant, session: bundle })
+					injectedFromBundle = true
+					logger.debug({ participant, retryCount }, 'injected session from retry receipt key bundle')
+				} catch (error) {
+					logger.warn({ error, participant }, 'failed to inject session from retry receipt')
+				}
 			}
 		}
 
@@ -1506,24 +1573,25 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 						{ participant, stored: info.registrationId, received: receivedRegId },
 						'reg id mismatch on retry without bundle, deleting session'
 					)
-					await authState.keys.set({ session: { [sessionId]: null } })
+					await signalRepository.deleteSession([participant])
 				}
 			}
 		}
 
 		const BASE_KEY_CHECK_RETRY = 2
-		if (msgId && messageRetryManager) {
-			const info = await signalRepository.getSessionInfo(participant)
-			if (info) {
-				if (retryCount === BASE_KEY_CHECK_RETRY) {
-					messageRetryManager.saveBaseKey(sessionId, msgId, info.baseKey)
-				} else if (retryCount > BASE_KEY_CHECK_RETRY) {
-					if (messageRetryManager.hasSameBaseKey(sessionId, msgId, info.baseKey)) {
-						logger.warn({ participant, retryCount }, 'base key collision on retry, forcing fresh session')
-						await authState.keys.set({ session: { [sessionId]: null } })
-					}
-
-					messageRetryManager.deleteBaseKey(sessionId, msgId)
+		const sessionInfo = await signalRepository.getSessionInfo(participant)
+		// after the session lookup, which can learn the LID of a phone number
+		const sessionId = await resolveCanonicalSessionId(participant)
+		if (msgId && sessionInfo) {
+			if (retryCount === BASE_KEY_CHECK_RETRY) {
+				saveRetryBaseKey(sessionId, msgId, sessionInfo.baseKey)
+			} else if (retryCount > BASE_KEY_CHECK_RETRY) {
+				if (hasSameRetryBaseKey(sessionId, msgId, sessionInfo.baseKey)) {
+					logger.warn({ participant, retryCount }, 'base key collision on retry, forcing fresh session')
+					await signalRepository.deleteSession([participant])
+					deleteRetryBaseKey(sessionId, msgId)
+				} else {
+					deleteRetryBaseKey(sessionId, msgId)
 				}
 			}
 		}
@@ -1534,7 +1602,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		if (enableAutoSessionRecreation && messageRetryManager && retryCount > 1 && !injectedFromBundle) {
 			try {
 				const hasSession = await signalRepository.validateSession(participant)
-				const result = messageRetryManager.shouldRecreateSession(participant, hasSession.exists)
+				const result = messageRetryManager.shouldRecreateSession(sessionId, hasSession.exists)
 				shouldRecreateSession = result.recreate
 				recreateReason = result.reason
 
@@ -2267,6 +2335,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		identityAssertDebounce.close()
 		sendActiveReceipts = false
 		lastReachoutTimelockRefreshTs = undefined
+		fallbackBaseKeys.clear()
 	})
 
 	async function pruneExpiredTcTokens() {
