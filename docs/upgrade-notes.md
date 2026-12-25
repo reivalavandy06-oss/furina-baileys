@@ -57,6 +57,19 @@ diubah oleh dokumen ini.
   `RequestLocationMessage` (`contextInfo=1`) pada versi proto tetap
   `2.3000.1058448691`; bindings diregenerasi dengan `protobufjs-cli ^2.7.1` +
   regex `fix-imports` CLI 2; unit test lulus, live WhatsApp NOT RUN.
+- Group suspension (backport #3194): `GroupMetadata.suspended?` dibaca dari
+  `<suspended/>`; notifikasi `suspended`/`unsuspended` memancarkan `groups.update`
+  tanpa system message; merge `groups.update` di event-buffer memakai update
+  terbaru, actor mengikuti update terbaru, `desc: undefined` dipertahankan.
+  Unit test lulus; live WhatsApp NOT RUN.
+- Media: `getAudioWaveform` menyalin buffer (`new Uint8Array(audioData)`) sebelum
+  `audio-decode` agar Buffer view dari pool tidak membaca byte sebelum audio
+  (#3233); headers dinormalisasi lewat `toHeaderRecord`/`headersForRedirect`
+  sehingga semua bentuk `HeadersInit` diterima dan redirect upload lintas origin
+  tidak membawa kredensial (#3238), `link-preview.ts` custom SSRF/header
+  allowlist dan logika MAC/range custom dipertahankan; ranged download mengembalikan
+  byte exact untuk `startByte` tanpa `endByte` dan chunk IV < 16 byte (#3108).
+  Unit test lulus; live WhatsApp NOT RUN.
 - Ditunda: `requestLocationUpdateMessage` (field 138), full proto sync PR #7
   (breaking, di-revert di master), `patchInteractiveMessageForDevice`, label
   fields/chat-utils, dan docs `.mdx` (lihat docs/architecture/wa-proto-schema-drift.md).

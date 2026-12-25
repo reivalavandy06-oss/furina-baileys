@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- Group suspension (backport upstream #3194): `GroupMetadata.suspended?` diisi
+  `extractGroupMetadata` dari `<suspended/>`; notifikasi `suspended`/`unsuspended`
+  memancarkan `groups.update` tanpa system message; merge `groups.update` di
+  event-buffer memakai update terbaru, actor `author`/`authorPn`/`authorUsername`
+  mengikuti update terbaru, dan `desc: undefined` dipertahankan. Unit test lulus;
+  live WhatsApp NOT RUN.
+
 ### Security
 - AES-GCM decrypt menolak ciphertext lebih pendek dari tag 16 byte dan memakai
   `authTagLength` 16 byte (backport upstream 7.0.3 / #3234).
@@ -83,6 +91,22 @@
   untuk non-pairwise. Penambahan requester ke fan-out dihapus sehingga retry
   dienkripsi sekali (termasuk fix upstream `9e02804ba5`, menghindari 479).
   Live WhatsApp NOT RUN.
+- `getAudioWaveform` memanggil `decoder(new Uint8Array(audioData))` agar Buffer
+  view dari pool Node tidak membaca byte sebelum audio (backport upstream #3233);
+  dukungan `channelData` v2/v3 sudah ada sebelumnya. Unit test regresi lulus;
+  live WhatsApp NOT RUN.
+- Request headers dinormalisasi lewat helper `toHeaderRecord`/`headersForRedirect`
+  (backport upstream #3238): semua bentuk `HeadersInit` diterima di download
+  media, upload media, dan `WebSocketClient`; `Origin`/`Range`/`Content-Type`
+  di-set via `Headers` sehingga nama lowercase tidak duplikat; `Content-Length`
+  dihapus dari upload; redirect upload lintas origin menghapus `Authorization`,
+  `Cookie`, dan `Proxy-Authorization`. `link-preview.ts` custom (SSRF fetcher +
+  header allowlist) dan logika MAC/range custom tidak diubah. Unit test lulus;
+  live WhatsApp NOT RUN.
+- Ranged downloads (backport upstream #3108): `startByte` tanpa `endByte` tidak
+  lagi memotong hasil ke `NaN`/batas salah; chunk pertama lebih pendek dari
+  16 byte menunggu IV lengkap sebelum decipher. Logika MAC/range custom lain
+  tidak berubah. Unit test 6 kasus range/pieceSize lulus; live WhatsApp NOT RUN.
 
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
