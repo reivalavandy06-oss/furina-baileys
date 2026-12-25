@@ -25,6 +25,16 @@ diubah oleh dokumen ini.
   biz yang sama; `FurinaRow.header` diabaikan di wire; live test 2026-12-25:
   tombol `Buka menu` + rows `sendList` tampil dan pilihan row terkirim balik;
   `sendProductList` belum diuji live.
+- Group admin reports (#3132): API `groupAllowAdminReports`,
+  `groupFetchAdminReports`, `groupReportMessageToAdmins`, metadata
+  `allowAdminReports`, `GroupAdminReport`, notifikasi `allow_admin_reports`/
+  `not_allow_admin_reports` → `groups.update`; unit test lulus, live UI NOT RUN.
+- Retry/receipt/event-buffer reliability: retry budget hardening (#3107/#3149/
+  #3084), ack fallback saat receipt gagal (#3143), merge contact update dan
+  antrian chat initial-sync (#3168/#3152); unit test lulus, live WhatsApp NOT RUN.
+- QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
+  dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
+  unit test lulus, verifikasi UI live NOT RUN.
 - Pairing code: lifecycle pairing-code fix (backport `fa33f59699` #3104 +
   `6b5b9b0d8b` #3016) — reconnect memakai registration node saat pairing pending,
   guard stage `primary_hello` + ack reference-only, nonce 1 byte, `companion_hello`

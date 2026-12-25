@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- Group admin reports (backport upstream #3132): `groupAllowAdminReports`,
+  `groupFetchAdminReports`, `groupReportMessageToAdmins`,
+  `GroupMetadata.allowAdminReports`, tipe `GroupAdminReport` +
+  `extractGroupAdminReports`, dan notifikasi `allow_admin_reports`/
+  `not_allow_admin_reports` memancarkan `groups.update` dengan actor terbaru.
+  Unit test lulus; live UI NOT RUN.
 - Group suspension (backport upstream #3194): `GroupMetadata.suspended?` diisi
   `extractGroupMetadata` dari `<suspended/>`; notifikasi `suspended`/`unsuspended`
   memancarkan `groups.update` tanpa system message; merge `groups.update` di
@@ -32,6 +38,28 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Retry budget hardening (backport upstream #3107 + #3149 + #3084): counter retry
+  memakai fallback participant (`remoteJid`/`from`), restore count durable dari
+  `msgRetryCounterCache` sebelum increment, counter exhausted tidak dihapus,
+  retry request memakai count hasil increment, dan budget resend di-charge sekali
+  per id yang diterima (helper `incrementRetryAndGet` di bawah lock). Unit test
+  lulus; live behavior NOT RUN.
+- Ack fallback saat delivery receipt gagal (backport upstream #3143): pesan tetap
+  di-emit, ack dikirim bila socket masih terbuka, history sync receipt gagal
+  tidak menggagalkan pesan, dan nack dilewati saat koneksi tertutup. Unit test
+  lulus; live WhatsApp NOT RUN.
+- Event buffer reliability (backport upstream #3168 + #3152): contact update
+  digabung di bawah history contact/upsert tanpa menimpa snapshot; update chat
+  initial-sync diantrikan per chat lintas flush, di-replay berurutan, update lebih
+  baru menimpa field lama, timestamp Long dibandingkan via `toNumber`, dan antrian
+  dihapus untuk chat yang di-delete. Unit test lulus; live WhatsApp NOT RUN.
+- QR/routing polish (backport upstream #3137 + #3250): `routingInfo` hanya
+  diterapkan ke endpoint default `wss://web.whatsapp.com/ws/chat` tanpa memutasi
+  input URL; timer QR dipasang sebelum event `qr` agar listener penutup socket
+  membersihkan timer. Unit test lulus; live WhatsApp NOT RUN.
+- Presence on connect (backport upstream #3195): `<presence type="available"/
+  "unavailable">` tetap dikirim walau `me.name` belum diketahui, `name` hanya
+  dilampirkan bila ada. Unit test lulus; verifikasi UI live NOT RUN.
 - `requestPairingCode` menyelesaikan lifecycle pairing code (backport upstream
   `fa33f59699` #3104 + `6b5b9b0d8b` #3016): handshake reconnect memilih
   registration node selama pairing pending (`pairingCode` ada tanpa `account`/
