@@ -274,3 +274,29 @@ describe('keep-alive ping handling', () => {
 		}
 	})
 })
+
+
+describe('server-initiated urn:xmpp:ping', () => {
+	it('replies with an iq result matching the server ping id and sender', async () => {
+		const { ws, teardown } = await setup({ keepAliveIntervalMs: 60_000, defaultQueryTimeoutMs: 5000 })
+		const sent: BinaryNode[] = []
+		ws.onSentNode = (node, cb) => {
+			sent.push(node)
+			cb?.()
+			return true
+		}
+		try {
+			ws.emit('CB:iq,xmlns:urn:xmpp:ping', {
+				tag: 'iq',
+				attrs: { id: 'ping-1', type: 'get', from: 's.whatsapp.net', xmlns: 'urn:xmpp:ping' }
+			})
+			await sleep(20)
+
+			const reply = sent.find(node => node.tag === 'iq' && node.attrs.id === 'ping-1' && node.attrs.type === 'result')
+			expect(reply).toBeDefined()
+			expect(reply!.attrs.to).toBe('s.whatsapp.net')
+		} finally {
+			await teardown()
+		}
+	})
+})
