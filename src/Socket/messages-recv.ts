@@ -2006,6 +2006,8 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 					'error 463: account restricted or missing tctoken for contact'
 				)
 
+				refreshReachoutTimelockOn463()
+
 				const ackFrom = attrs.from
 				if (ackFrom && !inFlight463Recoveries.has(ackFrom)) {
 					inFlight463Recoveries.add(ackFrom)
@@ -2199,6 +2201,28 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 	let lastTcTokenPruneTs = 0
 	/** dedupe in-flight 463 recovery token issuance by target JID */
 	const inFlight463Recoveries = new Set<string>()
+	const REACHOUT_TIMELOCK_REFRESH_COOLDOWN_MS = 60_000
+	let inFlightReachoutTimelockRefresh = false
+	let lastReachoutTimelockRefreshTs: number | undefined
+
+	const refreshReachoutTimelockOn463 = () => {
+		const now = Date.now()
+		if (
+			inFlightReachoutTimelockRefresh ||
+			(lastReachoutTimelockRefreshTs !== undefined &&
+				now - lastReachoutTimelockRefreshTs < REACHOUT_TIMELOCK_REFRESH_COOLDOWN_MS)
+		) {
+			return
+		}
+
+		inFlightReachoutTimelockRefresh = true
+		lastReachoutTimelockRefreshTs = now
+		void fetchAccountReachoutTimelock()
+			.catch(err => logger.warn({ err }, 'failed to fetch reachout timelock'))
+			.finally(() => {
+				inFlightReachoutTimelockRefresh = false
+			})
+	}
 
 	ev.on('connection.update', ({ isOnline, connection }) => {
 		if (typeof isOnline !== 'undefined') {
@@ -2242,6 +2266,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 		identityAssertDebounce.close()
 		sendActiveReceipts = false
+		lastReachoutTimelockRefreshTs = undefined
 	})
 
 	async function pruneExpiredTcTokens() {
