@@ -15,6 +15,8 @@ import { DisconnectReason } from '../Types'
 import { type BinaryNode, getAllBinaryNodeChildren, jidDecode } from '../WABinary'
 import { sha256 } from './crypto'
 
+const VERSION_FETCH_TIMEOUT_MS = 10_000
+
 export const BufferJSON = {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	replacer: (k: any, value: any) => {
@@ -250,7 +252,8 @@ export const fetchLatestBaileysVersion = async (options: RequestInit = {}) => {
 		const response = await fetch(URL, {
 			dispatcher: options.dispatcher,
 			method: 'GET',
-			headers: options.headers
+			headers: options.headers,
+			signal: options.signal ?? AbortSignal.timeout(VERSION_FETCH_TIMEOUT_MS)
 		})
 		if (!response.ok) {
 			throw new Boom(`Failed to fetch latest Baileys version: ${response.statusText}`, { statusCode: response.status })
@@ -299,7 +302,8 @@ export const fetchLatestWaWebVersion = async (options: RequestInit = {}) => {
 		const response = await fetch('https://web.whatsapp.com/sw.js', {
 			...options,
 			method: 'GET',
-			headers
+			headers,
+			signal: options.signal ?? AbortSignal.timeout(VERSION_FETCH_TIMEOUT_MS)
 		})
 
 		if (!response.ok) {
