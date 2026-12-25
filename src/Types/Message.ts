@@ -236,6 +236,10 @@ export type GroupInviteInfo = {
 	text: string
 	jid: string
 	subject: string
+	/** JPEG thumbnail bytes or base64 string; when omitted, Baileys fetches the group's preview picture if available */
+	jpegThumbnail?: Buffer | Uint8Array | string
+	/** defaults to a regular group; pass `PARENT` for a community */
+	groupType?: proto.Message.GroupInviteMessage.GroupType
 }
 
 export type WASendableProduct = Omit<proto.Message.ProductMessage.IProductSnapshot, 'productImage'> & {
@@ -274,9 +278,10 @@ export type AnyRegularMessageContent = (
 			buttonReply: ButtonReplyInfo
 			type: 'template' | 'plain'
 	  }
-	| {
+	| ({
 			groupInvite: GroupInviteInfo
-	  }
+	  } & Contextable &
+			Mentionable)
 	| {
 			listReply: Omit<proto.Message.IListResponseMessage, 'contextInfo'>
 	  }
