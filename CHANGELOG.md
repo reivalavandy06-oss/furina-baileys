@@ -32,6 +32,18 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- `requestPairingCode` menyelesaikan lifecycle pairing code (backport upstream
+  `fa33f59699` #3104 + `6b5b9b0d8b` #3016): handshake reconnect memilih
+  registration node selama pairing pending (`pairingCode` ada tanpa `account`/
+  `signalIdentities`), notifikasi `link_code_companion_reg` hanya diproses pada
+  stage `primary_hello` (reference-only tetap di-ack), nonce
+  `link_code_pairing_nonce` dikirim 1 byte nol, `companion_hello` menunggu reply
+  IQ (`query`) dan mengembalikan `me`/`pairingCode` sementara bila ditolak, serta
+  `generatePairingKey` memakai kode lokal. Test `pairing-code.test.ts` 8/8 lulus
+  (4 gagal tanpa fix). Live test 2026-12-25: pairing code berhasil tersambung
+  ke akun uji nomor kedua, DM teks, `requestLocation`, `sendList`
+  `SINGLE_SELECT`, dan teks setelah idle 150 detik diterima; device test
+  di-logout.
 - Handler socket menangani dan meng-ack stanza `<status>` melalui `handleMessage`
   agar stanza status tidak menahan backlog offline (backport upstream 7.0.2 /
   #2958). Test unit/socket harness lulus 3/3; live WhatsApp NOT RUN.
@@ -42,7 +54,8 @@
 - `sendProductList` mengirim node `<biz><list type="product_list" v="2"/></biz>`;
   `sendList` sekarang mengirim `listMessage` `SINGLE_SELECT` dengan sections/rows
   dan node biz yang sama, bukan native_flow `single_select`. `FurinaRow.header`
-  tidak ada di `ListMessage.Row` sehingga diabaikan di wire. Live WhatsApp NOT RUN.
+  tidak ada di `ListMessage.Row` sehingga diabaikan di wire; live test 2026-12-25:
+  tombol `Buka menu` dan rows tampil, pilihan row terkirim balik.
 - `requestLocation` didukung di `generateWAMessageContent`: branch
   `hasNonNullishProperty(message, 'requestLocation')` mengisi
   `requestLocationMessage` (backport upstream #3175 / `8f3acd03`), dengan tipe
@@ -50,7 +63,8 @@
   136 `Message.requestLocationMessage` + nested `RequestLocationMessage`
   (`contextInfo=1`) pada `WAProto.proto` (versi tetap `2.3000.1058448691`),
   diregenerasi dengan `protobufjs-cli ^2.7.1` + regex `fix-imports` CLI 2;
-  unit test lulus; live WhatsApp NOT RUN.
+  unit test lulus; live test 2026-12-25: bubble permintaan lokasi muncul di
+  chat penerima.
 - `shouldIgnoreJid` sekarang juga dievaluasi untuk stanza `message` di fast-path
   `processNode` (sebelumnya hanya `receipt`): perhitungan sender memakai
   `isLidUser`/`isHostedLidUser`, pesan `category="peer"` dari akun sendiri tidak

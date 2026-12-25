@@ -22,7 +22,15 @@ diubah oleh dokumen ini.
   detik, generation guard; unit test lulus, live WhatsApp NOT RUN.
 - Messaging: P8a `sendProductList` mengirim `<biz><list type="product_list"
   v="2"/></biz>`; P8b `sendList` memakai `listMessage` `SINGLE_SELECT` + node
-  biz yang sama; `FurinaRow.header` diabaikan di wire; live WhatsApp NOT RUN.
+  biz yang sama; `FurinaRow.header` diabaikan di wire; live test 2026-12-25:
+  tombol `Buka menu` + rows `sendList` tampil dan pilihan row terkirim balik;
+  `sendProductList` belum diuji live.
+- Pairing code: lifecycle pairing-code fix (backport `fa33f59699` #3104 +
+  `6b5b9b0d8b` #3016) — reconnect memakai registration node saat pairing pending,
+  guard stage `primary_hello` + ack reference-only, nonce 1 byte, `companion_hello`
+  via RPC + rollback creds bila ditolak. Test 8/8 lulus (4 gagal tanpa fix);
+  live test 2026-12-25 PASS: pairing code tersambung, DM teks, `requestLocation`,
+  `sendList` `SINGLE_SELECT`, dan teks setelah idle 150 detik diterima.
 - Legacy list: `sendButton` satu button `list` dirouting ke `listMessage`
   `SINGLE_SELECT` + biz `product_list` v2; mixed/header media/`viewOnce` ditolak;
   `MessageBuilder.addButton({ type: 'list' })` deprecated (warning) → `sendList`;
@@ -56,7 +64,8 @@ diubah oleh dokumen ini.
   menambahkan `Message.requestLocationMessage` field 136 + nested
   `RequestLocationMessage` (`contextInfo=1`) pada versi proto tetap
   `2.3000.1058448691`; bindings diregenerasi dengan `protobufjs-cli ^2.7.1` +
-  regex `fix-imports` CLI 2; unit test lulus, live WhatsApp NOT RUN.
+  regex `fix-imports` CLI 2; unit test lulus, live test 2026-12-25: bubble
+  permintaan lokasi muncul di chat penerima.
 - Group suspension (backport #3194): `GroupMetadata.suspended?` dibaca dari
   `<suspended/>`; notifikasi `suspended`/`unsuspended` memancarkan `groups.update`
   tanpa system message; merge `groups.update` di event-buffer memakai update
