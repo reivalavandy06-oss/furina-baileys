@@ -50,6 +50,8 @@ export interface GroupMetadata {
 	isCommunity?: boolean
 	/** is this the announce of a community */
 	isCommunityAnnounce?: boolean
+	/** is set while WhatsApp has suspended the group (`<suspended/>` in the group info) */
+	suspended?: boolean
 	/** number of group participants */
 	size?: number
 	// Baileys modified array

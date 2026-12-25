@@ -91,3 +91,17 @@ const captureThrow = (fn: () => unknown): unknown => {
 
 	throw new Error('expected function to throw')
 }
+
+describe('extractGroupMetadata suspended', () => {
+	it('is set when the group info carries <suspended/>', () => {
+		const group = minimalGroupNode()
+		group.content = [{ tag: 'suspended', attrs: {} }]
+		const meta = extractGroupMetadata({ tag: 'iq', attrs: { type: 'result' }, content: [group] })
+		expect(meta.suspended).toBe(true)
+	})
+
+	it('is false otherwise', () => {
+		const meta = extractGroupMetadata({ tag: 'iq', attrs: { type: 'result' }, content: [minimalGroupNode()] })
+		expect(meta.suspended).toBe(false)
+	})
+})
