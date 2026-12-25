@@ -712,7 +712,7 @@ export const downloadEncryptedContent = async (
 	const pushBytes = (bytes: Buffer, push: (bytes: Buffer) => void) => {
 		if (startByte || endByte) {
 			const start = bytesFetched >= startByte! ? undefined : Math.max(startByte! - bytesFetched, 0)
-			const end = bytesFetched + bytes.length < endByte! ? undefined : Math.max(endByte! - bytesFetched, 0)
+			const end = !endByte || bytesFetched + bytes.length < endByte ? undefined : Math.max(endByte - bytesFetched, 0)
 
 			push(bytes.slice(start, end))
 
@@ -735,6 +735,12 @@ export const downloadEncryptedContent = async (
 			data = data.slice(0, decryptLength)
 
 			if (!aes) {
+				if (firstBlockIsIV && data.length < AES_CHUNK_SIZE) {
+					// the IV block has not fully arrived; its bytes wait in remainingBytes
+					callback()
+					return
+				}
+
 				let ivValue = iv
 				if (firstBlockIsIV) {
 					ivValue = data.slice(0, AES_CHUNK_SIZE)
