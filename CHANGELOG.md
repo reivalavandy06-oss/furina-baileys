@@ -52,6 +52,13 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Communities (backport upstream #3319): `communityLeave` memakai
+  `<linked_groups parent_group_jid>`; promote/demote dibungkus `<admin>` dan
+  participant membawa `phoneNumber`; `communityAcceptInvite` membaca jid dari
+  `<group>` atau `<membership_approval_request>`; join approval mode memakai
+  `<group_join>`; `extractCommunityMetadata` membaca `default_sub_group`, field
+  participant `lid`/`phoneNumber`/`username`, dan `addressing_mode` dari atribut
+  (enum LID/PN). Unit test lulus; live WhatsApp NOT RUN.
 - Status/group revoke & reaction keys (backport upstream #3278 + gap #3277):
   reaction removal (text kosong) membawa `edit="7"`; revoke di status@broadcast
   dan group mengisi `protocolMessage.key.remoteJid` serta participant ter-normalisasi

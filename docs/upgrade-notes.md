@@ -45,6 +45,11 @@ diubah oleh dokumen ini.
   unit test lulus, verifikasi UI live NOT RUN.
 - Retry sessions (#3305): canonical LID session id, fallback base-key cache,
   offline retry key-bundle guard; unit test lulus, live WhatsApp NOT RUN.
+- Communities (#3319): `<linked_groups parent_group_jid>` untuk leave,
+  promote/demote dalam `<admin>` + phoneNumber, accept invite dari `<group>` atau
+  `<membership_approval_request>`, `<group_join>`, metadata `default_sub_group`
+  + participant lid/phoneNumber/username + addressing_mode dari atribut; unit
+  test lulus, live WhatsApp NOT RUN.
 - Status/group keys (#3278 + gap #3277): reaction removal `edit="7"`, revoke
   key status/group mengisi remoteJid + participant ter-normalisasi, delete
   memakai jid bila remoteJid kosong, react/delete group/status mengisi
