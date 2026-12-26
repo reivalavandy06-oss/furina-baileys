@@ -50,6 +50,12 @@ diubah oleh dokumen ini.
   `<membership_approval_request>`, `<group_join>`, metadata `default_sub_group`
   + participant lid/phoneNumber/username + addressing_mode dari atribut; unit
   test lulus, live WhatsApp NOT RUN.
+- Newsletter (#3292): metadata dari field top-level reply `XWA2Newsletter`
+  (raw reply tetap disimpan), channel link sebagai invite key, tipe
+  `NewsletterMetadata` diperluas; `newsletterFetchMessages` memisahkan post
+  (`<messages type="jid">` ke `S_WHATSAPP_NET`) dan update (`<message_updates
+  since>` ke channel), mendukung `before`, menolak `since` tanpa cursor atau
+  kedua cursor; unit test lulus, live WhatsApp NOT RUN.
 - Status/group keys (#3278 + gap #3277): reaction removal `edit="7"`, revoke
   key status/group mengisi remoteJid + participant ter-normalisasi, delete
   memakai jid bila remoteJid kosong, react/delete group/status mengisi

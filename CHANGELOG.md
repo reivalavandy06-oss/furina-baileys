@@ -52,6 +52,14 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Newsletter (backport upstream #3292): metadata dibaca dari field top-level reply
+  `XWA2Newsletter` (name/description/invite/picture/mute_state/creation_time/
+  subscribers/verification) sambil menyimpan raw reply; channel link diterima
+  sebagai invite key; `NewsletterMetadata` diperluas dengan `state`,
+  `viewer_metadata`, dan field thread metadata; `newsletterFetchMessages`
+  meminta post via `<messages type="jid">` ke `S_WHATSAPP_NET` dan update via
+  `<message_updates since>` ke channel, mendukung `before`, serta menolak `since`
+  tanpa cursor atau kedua cursor sekaligus. Unit test lulus; live WhatsApp NOT RUN.
 - Communities (backport upstream #3319): `communityLeave` memakai
   `<linked_groups parent_group_jid>`; promote/demote dibungkus `<admin>` dan
   participant membawa `phoneNumber`; `communityAcceptInvite` membaca jid dari
