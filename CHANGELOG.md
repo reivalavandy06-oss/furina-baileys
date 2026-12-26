@@ -59,7 +59,9 @@
   `viewer_metadata`, dan field thread metadata; `newsletterFetchMessages`
   meminta post via `<messages type="jid">` ke `S_WHATSAPP_NET` dan update via
   `<message_updates since>` ke channel, mendukung `before`, serta menolak `since`
-  tanpa cursor atau kedua cursor sekaligus. Unit test lulus; live WhatsApp NOT RUN.
+  tanpa cursor atau kedua cursor sekaligus. Unit test lulus; live test 2026-12-26
+  (read-only): `newsletterMetadata` via invite-link dan jid + `newsletterFetchMessages`
+  5 item PASS; follow/send tidak diuji.
 - Communities (backport upstream #3319): `communityLeave` memakai
   `<linked_groups parent_group_jid>`; promote/demote dibungkus `<admin>` dan
   participant membawa `phoneNumber`; `communityAcceptInvite` membaca jid dari
@@ -257,6 +259,18 @@
 - Retry requester (#3237) inti + P12 patch hook sudah di-port (lihat Fixed);
   `patchInteractiveMessageForDevice` (helper interactive upstream belum ada),
   label fields/chat-utils, dan docs `.mdx` upstream di-defer.
+
+### Verification
+- Live test 2026-12-26 pada tip `a82239f6` (nomor kedua, perangkat ditautkan
+  lewat pairing code): DM teks, `requestLocation`, `sendList` `SINGLE_SELECT`,
+  media JPEG, dan teks setelah idle 150 detik PASS. Group: create, teks, react,
+  revoke PASS dengan catatan operasional: perangkat harus tetap online setelah
+  kirim agar SKDM/retry terlayani; bila proses keluar terlalu cepat, penerima
+  dapat sementara melihat "menunggu pesan ini" sampai perangkat reconnect.
+  Newsletter #3292 read-only PASS (metadata invite-link/jid, fetch 5 item).
+  NOT RUN: status@broadcast, communities, UI group admin reports, UI presence
+  linked-device, keep-alive failure, retry live paksa, serta thumbnail
+  `sendProductList` dengan gambar katalog asli (masih unresolved).
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 

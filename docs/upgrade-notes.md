@@ -33,6 +33,15 @@ diubah oleh dokumen ini.
   token ad-account, katalog bisnis lain ke WhatsApp catalog GraphQL; legacy IQ
   `w:biz:catalog` tidak lagi dijawab server. `getCollections`/order/writes belum
   di-backport.
+- Live verification tip `a82239f6` (2026-12-26, nomor kedua via pairing code):
+  DM teks, `requestLocation`, `sendList` `SINGLE_SELECT`, media JPEG, dan teks
+  setelah idle 150 detik PASS. Group create/text/react/revoke PASS; catatan:
+  perangkat harus tetap online setelah kirim agar SKDM/retry terlayani (exit
+  terlalu cepat membuat penerima sementara melihat "menunggu pesan ini").
+  Newsletter #3292 read-only PASS (metadata invite-link/jid, fetch 5 item).
+  NOT RUN: status@broadcast, communities, UI group admin reports, UI presence
+  linked-device, keep-alive failure, retry live paksa, dan thumbnail
+  `sendProductList` dengan gambar katalog asli (unresolved).
 - Group admin reports (#3132): API `groupAllowAdminReports`,
   `groupFetchAdminReports`, `groupReportMessageToAdmins`, metadata
   `allowAdminReports`, `GroupAdminReport`, notifikasi `allow_admin_reports`/
@@ -55,7 +64,9 @@ diubah oleh dokumen ini.
   `NewsletterMetadata` diperluas; `newsletterFetchMessages` memisahkan post
   (`<messages type="jid">` ke `S_WHATSAPP_NET`) dan update (`<message_updates
   since>` ke channel), mendukung `before`, menolak `since` tanpa cursor atau
-  kedua cursor; unit test lulus, live WhatsApp NOT RUN.
+  kedua cursor; unit test lulus; live test 2026-12-26 read-only PASS:
+  `newsletterMetadata` invite-link + jid, `newsletterFetchMessages` 5 item;
+  follow/send NOT RUN.
 - Status/group keys (#3278 + gap #3277): reaction removal `edit="7"`, revoke
   key status/group mengisi remoteJid + participant ter-normalisasi, delete
   memakai jid bila remoteJid kosong, react/delete group/status mengisi
