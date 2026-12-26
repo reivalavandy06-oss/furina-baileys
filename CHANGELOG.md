@@ -38,6 +38,12 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Retry sessions (backport upstream #3305): session id retry di-resolve ke LID
+  kanonik setelah lookup session, base-key check tetap jalan tanpa
+  `messageRetryManager` (fallback LRU), offline retry key-bundle dilewati bila
+  tidak ada sesi lokal atau registrationId mismatch (sesi lama dihapus), dan
+  fallback base-key dibersihkan saat socket end. Unit test lulus; live WhatsApp
+  NOT RUN.
 - Receipts (backport upstream #3304): `handleReceipt` memakai `senderJid` dan
   deteksi LID/hosted-LID; receipt own-device untuk `status@broadcast` tetap
   memakai `from` dan mengikuti `shouldIgnoreJid`.

@@ -35,6 +35,8 @@ diubah oleh dokumen ini.
 - QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
   dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
   unit test lulus, verifikasi UI live NOT RUN.
+- Retry sessions (#3305): canonical LID session id, fallback base-key cache,
+  offline retry key-bundle guard; unit test lulus, live WhatsApp NOT RUN.
 - Receipts/version fetch (#3304/#3266): deteksi LID/hosted-LID dan
   status@broadcast receipt; timeout AbortSignal 10s untuk fetch versi; unit test
   lulus, live WhatsApp NOT RUN.
