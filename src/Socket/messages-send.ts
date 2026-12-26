@@ -944,7 +944,12 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					const senderKeySessionTargets = senderKeyRecipients
 					await assertSessions(senderKeySessionTargets)
 
-					const result = await createParticipantNodes(senderKeyRecipients, senderKeyMsg, extraAttrs)
+					// the sender key copies carry no mediatype or native_flow_name, and for a status no decrypt-fail either
+					// (WAWebSendGroupSkmsgJob, WAWebStatusPublishRequestArgs)
+					const skdmExtraAttrs: BinaryNodeAttributes =
+						!isStatus && extraAttrs['decrypt-fail'] ? { 'decrypt-fail': extraAttrs['decrypt-fail'] } : {}
+
+					const result = await createParticipantNodes(senderKeyRecipients, senderKeyMsg, skdmExtraAttrs)
 					shouldIncludeDeviceIdentity = shouldIncludeDeviceIdentity || result.shouldIncludeDeviceIdentity
 
 					participants.push(...result.nodes)
