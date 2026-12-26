@@ -42,7 +42,8 @@ export interface FurinaButtonOptions {
 export interface FurinaTemplateOptions { header?: string; body: string; footer?: string; buttons: { id: string; text: string }[] }
 export interface FurinaBottomSheet { buttonsLimit: number; listTitle: string; buttonTitle: string; dividers?: number[] }
 export interface FurinaLimitedTimeOffer { text: string; url?: string; copyCode?: string; expiresAtMs: number }
-export interface FurinaProductListOptions { title: string; text?: string; buttonText?: string; footer?: string; businessOwnerJid?: string; sections: { title: string; productIds: string[] }[] }
+export interface FurinaProductListHeaderImage { productId?: string; jpegThumbnail?: Buffer | Uint8Array }
+export interface FurinaProductListOptions { title: string; text?: string; buttonText?: string; footer?: string; businessOwnerJid?: string; headerImage?: FurinaProductListHeaderImage; sections: { title: string; productIds: string[] }[] }
 export interface FurinaListOptions { title?: string; description?: string; buttonText: string; footer?: string; sections: FurinaSection[] }
 
 export interface FurinaButtonResponse {

@@ -55,3 +55,61 @@ describe('sendProductList biz node', () => {
 		])
 	})
 })
+
+describe('sendProductList headerImage', () => {
+	it('omits headerImage when the caller does not pass one', async () => {
+		const { sock, calls } = setup()
+
+		await sendProductList(sock, JID, {
+			title: 'Katalog',
+			sections: [{ title: 'Sepatu', productIds: ['p1', 'p2'] }]
+		})
+
+		expect(calls[0]!.content.listMessage.productListInfo).not.toHaveProperty('headerImage')
+	})
+
+	it('defaults headerImage.productId to the first product and keeps thumbnail bytes', async () => {
+		const { sock, calls } = setup()
+		const thumb = Buffer.from([1, 2, 3, 4])
+
+		await sendProductList(sock, JID, {
+			title: 'Katalog',
+			sections: [{ title: 'Sepatu', productIds: ['p1', 'p2'] }],
+			headerImage: { jpegThumbnail: thumb }
+		})
+
+		const header = calls[0]!.content.listMessage.productListInfo.headerImage
+		expect(header.productId).toBe('p1')
+		expect(header.jpegThumbnail).toBeInstanceOf(Uint8Array)
+		expect(Array.from(header.jpegThumbnail)).toEqual([1, 2, 3, 4])
+	})
+
+	it('uses an explicit productId and accepts a Uint8Array thumbnail', async () => {
+		const { sock, calls } = setup()
+		const thumb = new Uint8Array([9, 8, 7])
+
+		await sendProductList(sock, JID, {
+			title: 'Katalog',
+			sections: [{ title: 'Sepatu', productIds: ['p1', 'p2'] }],
+			headerImage: { productId: 'p2', jpegThumbnail: thumb }
+		})
+
+		const header = calls[0]!.content.listMessage.productListInfo.headerImage
+		expect(header.productId).toBe('p2')
+		expect(Array.from(header.jpegThumbnail)).toEqual([9, 8, 7])
+	})
+
+	it('keeps headerImage.productId undefined when there is no product id at all', async () => {
+		const { sock, calls } = setup()
+
+		await sendProductList(sock, JID, {
+			title: 'Katalog',
+			sections: [{ title: 'Sepatu', productIds: [] }],
+			headerImage: {}
+		})
+
+		const header = calls[0]!.content.listMessage.productListInfo.headerImage
+		expect(header.productId).toBeUndefined()
+		expect(header.jpegThumbnail).toBeUndefined()
+	})
+})

@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Added
+- Product list thumbnail (live test 2026-12-26): `sendProductList` menerima
+  `headerImage?: { productId?: string; jpegThumbnail?: Buffer | Uint8Array }` dan
+  mengirim `listMessage.productListInfo.headerImage`; `productId` default ke
+  produk pertama, `jpegThumbnail` diteruskan sebagai `Uint8Array`. Live test
+  WA Business: tanpa `headerImage` bubble hanya menampilkan jumlah item, dengan
+  `headerImage` thumbnail tampil. `getCatalog` legacy IQ `w:biz:catalog` masih
+  timeout di server (respons kosong); backport GraphQL HTTP upstream
+  `4f1b4003a8` menunggu batch terpisah.
 - Group admin reports (backport upstream #3132): `groupAllowAdminReports`,
   `groupFetchAdminReports`, `groupReportMessageToAdmins`,
   `GroupMetadata.allowAdminReports`, tipe `GroupAdminReport` +

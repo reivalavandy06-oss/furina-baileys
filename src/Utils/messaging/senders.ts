@@ -173,6 +173,14 @@ export async function sendProductList(
         extra: MessageRelayOptions = {}
 ): Promise<WAMessage> {
         assert(opts.sections.length > 0, 'product-list butuh minimal 1 section')
+        // Receiver hanya menampilkan thumbnail produk di bubble kalau ProductListInfo.headerImage
+        // diisi (productId + jpegThumbnail); tanpa itu cuma muncul jumlah item.
+        const headerImage = opts.headerImage
+                ? {
+                        productId: opts.headerImage.productId ?? opts.sections[0]?.productIds?.[0],
+                        jpegThumbnail: opts.headerImage.jpegThumbnail ? new Uint8Array(opts.headerImage.jpegThumbnail) : undefined,
+                }
+                : undefined
         return sock.relayMessage(
                 jid,
                 {
@@ -184,6 +192,7 @@ export async function sendProductList(
                                 footerText: opts.footer ?? '',
                                 productListInfo: {
                                         businessOwnerJid: opts.businessOwnerJid ?? undefined,
+                                        ...(headerImage ? { headerImage } : {}),
                                         productSections: opts.sections.map((sec) => ({ title: sec.title, products: sec.productIds.map((productId) => ({ productId })) })),
                                 },
                         },

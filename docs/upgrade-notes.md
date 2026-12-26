@@ -23,8 +23,14 @@ diubah oleh dokumen ini.
 - Messaging: P8a `sendProductList` mengirim `<biz><list type="product_list"
   v="2"/></biz>`; P8b `sendList` memakai `listMessage` `SINGLE_SELECT` + node
   biz yang sama; `FurinaRow.header` diabaikan di wire; live test 2026-12-25:
-  tombol `Buka menu` + rows `sendList` tampil dan pilihan row terkirim balik;
-  `sendProductList` belum diuji live.
+  tombol `Buka menu` + rows `sendList` tampil dan pilihan row terkirim balik.
+  Live test 2026-12-26 (nomor kedua + WA Business): `sendList` tampil normal,
+  `sendProductList` dengan productId asli tampil sebagai kartu jumlah item dan
+  thumbnail baru muncul di bubble bila `productListInfo.headerImage`
+  (`productId` + `jpegThumbnail`) diisi; opsi `headerImage` ditambahkan ke
+  `sendProductList`. `getCatalog` legacy IQ `w:biz:catalog` tidak lagi dijawab
+  server (timeout -> 0 produk) dan butuh backport GraphQL HTTP upstream
+  `4f1b4003a8` di batch terpisah.
 - Group admin reports (#3132): API `groupAllowAdminReports`,
   `groupFetchAdminReports`, `groupReportMessageToAdmins`, metadata
   `allowAdminReports`, `GroupAdminReport`, notifikasi `allow_admin_reports`/
