@@ -52,6 +52,15 @@
   additive untuk test/verifikasi; backport upstream #3208).
 
 ### Fixed
+- Status/group revoke & reaction keys (backport upstream #3278 + gap #3277):
+  reaction removal (text kosong) membawa `edit="7"`; revoke di status@broadcast
+  dan group mengisi `protocolMessage.key.remoteJid` serta participant ter-normalisasi
+  (LID/PN sendiri untuk revoke milik sendiri); admin delete memakai `jid` bila key
+  tidak punya `remoteJid`; key react/delete group/status mengisi `remoteJid` dan
+  menormalisasi participant tanpa memutasi objek caller; node SKDM status tidak
+  lagi membawa `mediatype`/`native_flow_name`/`decrypt-fail`. Custom
+  `resolveStatusAddressing` fork dipertahankan; audience rewrite upstream #3277
+  tidak diport karena sudah tercakup. Unit test lulus; live WhatsApp NOT RUN.
 - Retry sessions (backport upstream #3305): session id retry di-resolve ke LID
   kanonik setelah lookup session, base-key check tetap jalan tanpa
   `messageRetryManager` (fallback LRU), offline retry key-bundle dilewati bila

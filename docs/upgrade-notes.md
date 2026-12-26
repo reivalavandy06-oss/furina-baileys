@@ -45,6 +45,12 @@ diubah oleh dokumen ini.
   unit test lulus, verifikasi UI live NOT RUN.
 - Retry sessions (#3305): canonical LID session id, fallback base-key cache,
   offline retry key-bundle guard; unit test lulus, live WhatsApp NOT RUN.
+- Status/group keys (#3278 + gap #3277): reaction removal `edit="7"`, revoke
+  key status/group mengisi remoteJid + participant ter-normalisasi, delete
+  memakai jid bila remoteJid kosong, react/delete group/status mengisi
+  remoteJid + participant tanpa mutasi caller, SKDM status tanpa mediatype/
+  decrypt-fail; `resolveStatusAddressing` fork tetap dipakai; unit test lulus,
+  live WhatsApp NOT RUN.
 - Receipts/version fetch (#3304/#3266): deteksi LID/hosted-LID dan
   status@broadcast receipt; timeout AbortSignal 10s untuk fetch versi; unit test
   lulus, live WhatsApp NOT RUN.
