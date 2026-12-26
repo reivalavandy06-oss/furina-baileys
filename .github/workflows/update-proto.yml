@@ -67,7 +67,7 @@ jobs:
             --testMatch '**/__tests__/WAProto/**/*.test.ts' --runInBand --forceExit
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v5
+        uses: peter-evans/create-pull-request@v8.1.4
         with:
           commit-message: 'chore: updated proto/version to v${{steps.wa_proto_info.outputs.wa_version}}'
           title: 'Whatsapp v${{steps.wa_proto_info.outputs.wa_version}} proto/version change'
