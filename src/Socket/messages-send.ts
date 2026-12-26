@@ -716,6 +716,11 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		const isGroupOrStatus = isGroup || isStatus
 		const normalizedMsg = normalizeMessageContent(message)
 		const isStatusReaction = isStatus && !!(normalizedMsg?.reactionMessage || normalizedMsg?.encReactionMessage)
+		const protocolMsg = normalizedMsg?.protocolMessage
+		const revokedKey =
+			!isRetryResend && protocolMsg?.type === proto.Message.ProtocolMessage.Type.REVOKE && protocolMsg.key?.id
+				? protocolMsg.key
+				: undefined
 		const wasPairwise = !isGroupOrStatus || isStatusReaction || !!normalizedMsg?.messageHistoryBundle
 		const finalJid = jid
 
@@ -783,6 +788,11 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 			if (normalizeMessageContent(message)?.pinInChatMessage || normalizeMessageContent(message)?.reactionMessage) {
 				extraAttrs['decrypt-fail'] = 'hide' // todo: expand for reactions and other types
+			}
+
+			// WAWebSendMsgCommonApi.getEditAttrValue: removing a reaction (empty text) carries edit="7"
+			if (!additionalAttributes?.edit && normalizedMsg?.reactionMessage?.text === '') {
+				additionalAttributes = { ...additionalAttributes, edit: '7' }
 			}
 
 			if (isGroupOrStatus && !isRetryResend) {
@@ -861,6 +871,35 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					}
 				}
 
+				const groupAddressingMode = additionalAttributes?.['addressing_mode'] || groupData?.addressingMode || 'lid'
+				const groupSenderIdentity =
+					statusAddressing?.senderIdentity ?? (groupAddressingMode === 'lid' && meLid ? meLid : meId)
+
+				// WAWebRevokeStatusAction / WAWebRevokeMsgAction / WAWebGenerateProtocolRevokeMessageProto:
+				// revokes in status@broadcast and groups carry the normalized user participant in protocolMessage.key
+				if (revokedKey && message.protocolMessage?.key) {
+					const currentKey = message.protocolMessage.key
+					const remoteJid = currentKey.remoteJid || destinationJid
+					const participantJid = currentKey.participant
+						? jidNormalizedUser(currentKey.participant)
+						: currentKey.fromMe
+							? jidNormalizedUser(groupSenderIdentity)
+							: undefined
+					if (remoteJid !== currentKey.remoteJid || participantJid !== currentKey.participant) {
+						message = {
+							...message,
+							protocolMessage: {
+								...message.protocolMessage,
+								key: {
+									...currentKey,
+									remoteJid,
+									...(participantJid ? { participant: participantJid } : {})
+								}
+							}
+						}
+					}
+				}
+
 				const patched = await patchMessageBeforeSending(message)
 				if (Array.isArray(patched)) {
 					throw new Boom('Per-jid patching is not supported in groups')
@@ -868,9 +907,6 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 				const bytes = encodeWAMessage(patched)
 				reportingMessage = patched
-				const groupAddressingMode = additionalAttributes?.['addressing_mode'] || groupData?.addressingMode || 'lid'
-				const groupSenderIdentity =
-					statusAddressing?.senderIdentity ?? (groupAddressingMode === 'lid' && meLid ? meLid : meId)
 
 				const { ciphertext, senderKeyDistributionMessage } = await signalRepository.encryptGroupMessage({
 					group: destinationJid,
@@ -1547,7 +1583,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				// required for delete
 				if (isDeleteMsg) {
 					// if the chat is a group, and I am not the author, then delete the message as an admin
-					if (isJidGroup(content.delete?.remoteJid as string) && !content.delete?.fromMe) {
+					if (isJidGroup(content.delete?.remoteJid || jid) && !content.delete?.fromMe) {
 						additionalAttributes.edit = '8'
 					} else {
 						additionalAttributes.edit = '7'
