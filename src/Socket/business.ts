@@ -1,8 +1,10 @@
 import type { GetCatalogOptions, ProductCreate, ProductUpdate, SocketConfig, WAMediaUpload } from '../Types'
+import { QueryIds } from '../Types'
 import type { UpdateBussinesProfileProps } from '../Types/Bussines'
 import { getRawMediaUploadData } from '../Utils'
 import {
-	parseCatalogNode,
+	type GraphQLCatalogResponse,
+	parseCatalogGraphQL,
 	parseCollectionsNode,
 	parseOrderDetailsNode,
 	parseProductNode,
@@ -11,11 +13,12 @@ import {
 } from '../Utils/business'
 import { type BinaryNode, jidNormalizedUser, S_WHATSAPP_NET } from '../WABinary'
 import { getBinaryNodeChild } from '../WABinary/generic-utils'
+import { makeBusinessGraphQLClient } from './business-graphql'
 import { makeMessagesRecvSocket } from './messages-recv'
 
 export const makeBusinessSocket = (config: SocketConfig) => {
 	const sock = makeMessagesRecvSocket(config)
-	const { authState, query, waUploadToServer } = sock
+	const { authState, query, waUploadToServer, ws } = sock
 
 	const updateBussinesProfile = async (args: UpdateBussinesProfileProps) => {
 		const node: BinaryNode[] = []
@@ -154,55 +157,66 @@ export const makeBusinessSocket = (config: SocketConfig) => {
 		})
 	}
 
-	const getCatalog = async ({ jid, limit, cursor }: GetCatalogOptions) => {
-		jid = jid || authState.creds.me?.id
-		jid = jidNormalizedUser(jid)
+	/** The catalog owner as WA Web addresses it (WAWebGetFormattedCatalogJid): the LID when known */
+	const catalogJid = (jid?: string) => jidNormalizedUser(jid || authState.creds.me?.lid || authState.creds.me?.id)
 
-		const queryParamNodes: BinaryNode[] = [
-			{
-				tag: 'limit',
-				attrs: {},
-				content: Buffer.from((limit || 10).toString())
-			},
-			{
-				tag: 'width',
-				attrs: {},
-				content: Buffer.from('100')
-			},
-			{
-				tag: 'height',
-				attrs: {},
-				content: Buffer.from('100')
-			}
-		]
-
-		if (cursor) {
-			queryParamNodes.push({
-				tag: 'after',
-				attrs: {},
-				content: cursor
-			})
+	/** Mirrors WAWebUserUtils.isMeAccount: matches either our PN or our LID */
+	const isOwnCatalogJid = (jid?: string) => {
+		if (!jid) {
+			return true
 		}
 
-		const result = await query({
-			tag: 'iq',
-			attrs: {
-				to: S_WHATSAPP_NET,
-				type: 'get',
-				xmlns: 'w:biz:catalog'
-			},
-			content: [
-				{
-					tag: 'product_catalog',
-					attrs: {
-						jid,
-						allow_shop_source: 'true'
-					},
-					content: queryParamNodes
-				}
-			]
+		const target = jidNormalizedUser(jid)
+		const me = authState.creds.me
+		return (!!me?.id && target === jidNormalizedUser(me.id)) || (!!me?.lid && target === jidNormalizedUser(me.lid))
+	}
+
+	const ownCatalogJid = (jid?: string) => jidNormalizedUser(authState.creds.me?.lid || jid || authState.creds.me?.id)
+
+	const businessGraphQL = makeBusinessGraphQLClient({
+		query,
+		ws,
+		getMeId: () => authState.creds.me?.id,
+		logger: config.logger,
+		config
+	})
+
+	/**
+	 * Fetches a business's products the way WA Web does (WAWebQueryCatalog): own catalog queries go to
+	 * Facebook GraphQL with the ad account token; other businesses go to graph.whatsapp.com/graphql/catalog.
+	 */
+	const getCatalog = async ({ jid, limit, cursor }: GetCatalogOptions) => {
+		const productCatalog = {
+			width: '100',
+			height: '100',
+			limit: String(limit || 10),
+			...(cursor ? { after: cursor } : {})
+		}
+
+		if (isOwnCatalogJid(jid)) {
+			const response = await businessGraphQL.executeCatalogOwnerQuery<{
+				xfb_whatsapp_catalog?: GraphQLCatalogResponse
+			}>(QueryIds.CATALOG_FETCH_OWN, {
+				product_catalog: {
+					...productCatalog,
+					jid: ownCatalogJid(jid),
+					allow_shop_source: false
+				},
+				platform: 'WEB'
+			})
+			return parseCatalogGraphQL(response.xfb_whatsapp_catalog ?? null)
+		}
+
+		const response = await businessGraphQL.executeCatalogQuery<{
+			xwa_product_catalog_get_product_catalog?: GraphQLCatalogResponse
+		}>(QueryIds.CATALOG, {
+			product_catalog: {
+				...productCatalog,
+				jid: catalogJid(jid),
+				allow_shop_source: 'ALLOWSHOPSOURCE_FALSE'
+			}
 		})
-		return parseCatalogNode(result)
+		return parseCatalogGraphQL(response.xwa_product_catalog_get_product_catalog ?? null)
 	}
 
 	const getCollections = async (jid?: string, limit = 51) => {

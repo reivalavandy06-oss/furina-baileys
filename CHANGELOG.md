@@ -8,9 +8,15 @@
   mengirim `listMessage.productListInfo.headerImage`; `productId` default ke
   produk pertama, `jpegThumbnail` diteruskan sebagai `Uint8Array`. Live test
   WA Business: tanpa `headerImage` bubble hanya menampilkan jumlah item, dengan
-  `headerImage` thumbnail tampil. `getCatalog` legacy IQ `w:biz:catalog` masih
-  timeout di server (respons kosong); backport GraphQL HTTP upstream
-  `4f1b4003a8` menunggu batch terpisah.
+  `headerImage` thumbnail tampil.
+- Business catalog (backport read-only dari upstream `4f1b4003a8` + token flow
+  `25713f1d64`): `getCatalog` kini memakai GraphQL HTTP — katalog sendiri ke
+  `graph.facebook.com/graphql` (`CATALOG_FETCH_OWN`, token ad-account via
+  nonce `fb:thrift_iq` smax 118/104, retry sekali saat token auth error) dan
+  katalog bisnis lain ke `graph.whatsapp.com/graphql/catalog` (`CATALOG`, token
+  konstan). `QueryIds.CATALOG`/`CATALOG_FETCH_OWN` ditambahkan; legacy IQ
+  `w:biz:catalog` tidak lagi dijawab server. `getCollections`, order, dan
+  writes tetap di luar scope.
 - Group admin reports (backport upstream #3132): `groupAllowAdminReports`,
   `groupFetchAdminReports`, `groupReportMessageToAdmins`,
   `GroupMetadata.allowAdminReports`, tipe `GroupAdminReport` +

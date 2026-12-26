@@ -28,9 +28,11 @@ diubah oleh dokumen ini.
   `sendProductList` dengan productId asli tampil sebagai kartu jumlah item dan
   thumbnail baru muncul di bubble bila `productListInfo.headerImage`
   (`productId` + `jpegThumbnail`) diisi; opsi `headerImage` ditambahkan ke
-  `sendProductList`. `getCatalog` legacy IQ `w:biz:catalog` tidak lagi dijawab
-  server (timeout -> 0 produk) dan butuh backport GraphQL HTTP upstream
-  `4f1b4003a8` di batch terpisah.
+  `sendProductList`. `getCatalog` kini membaca katalog via GraphQL HTTP
+  (backport read-only `4f1b4003a8`): katalog sendiri ke Facebook GraphQL dengan
+  token ad-account, katalog bisnis lain ke WhatsApp catalog GraphQL; legacy IQ
+  `w:biz:catalog` tidak lagi dijawab server. `getCollections`/order/writes belum
+  di-backport.
 - Group admin reports (#3132): API `groupAllowAdminReports`,
   `groupFetchAdminReports`, `groupReportMessageToAdmins`, metadata
   `allowAdminReports`, `GroupAdminReport`, notifikasi `allow_admin_reports`/

@@ -1,0 +1,286 @@
+import { jest } from '@jest/globals'
+import { EventEmitter } from 'node:events'
+import https from 'node:https'
+import type { BinaryNode } from '../../WABinary'
+
+const query = jest.fn<(node: BinaryNode) => Promise<BinaryNode>>()
+const ws = new EventEmitter()
+const ME_PN = '5511888888888@s.whatsapp.net'
+const ME_LID = '147261644390421@lid'
+const OTHER = '5511999999999@s.whatsapp.net'
+
+jest.unstable_mockModule('../../Socket/messages-recv', () => ({
+	makeMessagesRecvSocket: () => ({
+		authState: { creds: { me: { id: '5511888888888:3@s.whatsapp.net', lid: '147261644390421:3@lid' } } },
+		ev: new EventEmitter(),
+		ws,
+		query,
+		generateMessageTag: () => 'tag-1',
+		waUploadToServer: async () => ({ mediaUrl: '', directPath: '' })
+	})
+}))
+
+const { DEFAULT_CONNECTION_CONFIG } = await import('../../Defaults')
+const { QueryIds } = await import('../../Types')
+const { makeBusinessSocket } = await import('../../Socket/business')
+const { FACEBOOK_GRAPHQL_ENDPOINT, WHATSAPP_CATALOG_GRAPHQL_ENDPOINT, WHATSAPP_CATALOG_GRAPHQL_ACCESS_TOKEN, resolveGraphQLTransport } =
+	await import('../../Socket/business-graphql')
+const { parseCatalogGraphQL, parseProductGraphQL } = await import('../../Utils/business')
+
+const fetchMock = jest.spyOn(globalThis, 'fetch')
+
+const nonceNotification = (nonce: string): BinaryNode => ({
+	tag: 'notification',
+	attrs: { from: 's.whatsapp.net', type: 'business', id: '1', t: '1' },
+	content: [{ tag: 'wa_ad_account_nonce', attrs: {}, content: Buffer.from(nonce) }]
+})
+
+const tokenResult = (token: string, actor: string): BinaryNode => ({
+	tag: 'iq',
+	attrs: { type: 'result', from: 's.whatsapp.net' },
+	content: [
+		{ tag: 'access_token', attrs: {}, content: Buffer.from(token) },
+		{ tag: 'business_person', attrs: { id: actor } },
+		{ tag: 'token_type', attrs: {}, content: Buffer.from('Strong') }
+	]
+})
+
+const serveTokens = (...tokens: [token: string, actor: string][]) => {
+	let issued = 0
+	query.mockImplementation(async node => {
+		if (node.attrs.smax_id === '118') {
+			const nonce = `nonce-${issued + 1}`
+			ws.emit('CB:notification,type:business,wa_ad_account_nonce', nonceNotification(nonce))
+			return { tag: 'iq', attrs: { type: 'result' }, content: [{ tag: 'result', attrs: { status: 'Success' } }] }
+		}
+
+		if (node.attrs.smax_id === '104') {
+			const [token, actor] = tokens[issued++]!
+			return tokenResult(token, actor)
+		}
+
+		throw new Error(`unexpected query ${JSON.stringify(node.attrs)}`)
+	})
+}
+
+const graphResponse = (body: unknown, status = 200) =>
+	({
+		ok: status >= 200 && status < 300,
+		status,
+		statusText: status === 200 ? 'OK' : 'Error',
+		json: async () => body
+	}) as unknown as Response
+
+const sentGraph = (call: number) => {
+	const [url, init] = fetchMock.mock.calls[call]!
+	return { url, init: init!, body: JSON.parse(init!.body as string) }
+}
+
+const product = {
+	id: '7000000000000001',
+	retailer_id: 'SKU-01',
+	is_hidden: 'ISHIDDEN_FALSE',
+	name: 'Product Title',
+	description: 'Description',
+	url: null,
+	currency: 'INR',
+	price: '10000',
+	status_info: { status: 'APPROVED', can_appeal: 'false' },
+	media: { images: [{ id: '1', original_image_url: 'https://o', request_image_url: 'https://r' }] }
+}
+
+describe('business catalog over GraphQL HTTP', () => {
+	let sock: ReturnType<typeof makeBusinessSocket>
+
+	beforeEach(() => {
+		ws.removeAllListeners()
+		sock = makeBusinessSocket(DEFAULT_CONNECTION_CONFIG)
+	})
+
+	afterEach(() => {
+		query.mockReset()
+		fetchMock.mockReset()
+	})
+
+	it('uses the catalog query ids WA Web ships', () => {
+		expect(QueryIds.CATALOG).toBe('29516483177936279')
+		expect(QueryIds.CATALOG_FETCH_OWN).toBe('9957894520961099')
+	})
+
+	it('getCatalog for another business sends WAWebQueryCatalogQuery to graph.whatsapp.com/graphql/catalog', async () => {
+		fetchMock.mockResolvedValue(
+			graphResponse({
+				data: {
+					xwa_product_catalog_get_product_catalog: {
+						__typename: 'XWAProductCatalogGetResponseSuccess',
+						product_catalog: { products: [product], paging: { before: '', after: 'cursor-2' } }
+					}
+				}
+			})
+		)
+
+		const result = await sock.getCatalog({ jid: OTHER, limit: 50, cursor: 'cursor-1' })
+
+		expect(query).not.toHaveBeenCalled()
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		const { url, init, body } = sentGraph(0)
+		expect(url).toBe(WHATSAPP_CATALOG_GRAPHQL_ENDPOINT)
+		expect(init.method).toBe('POST')
+		expect(init.headers).not.toHaveProperty('X-WA-Device-ID')
+		expect(body).toEqual({
+			access_token: WHATSAPP_CATALOG_GRAPHQL_ACCESS_TOKEN,
+			doc_id: QueryIds.CATALOG,
+			lang: 'en_US',
+			variables: {
+				request: {
+					product_catalog: {
+						jid: OTHER,
+						allow_shop_source: 'ALLOWSHOPSOURCE_FALSE',
+						width: '100',
+						height: '100',
+						limit: '50',
+						after: 'cursor-1'
+					}
+				}
+			}
+		})
+		expect(result).toEqual({
+			products: [
+				{
+					id: '7000000000000001',
+					imageUrls: { requested: 'https://r', original: 'https://o' },
+					reviewStatus: { whatsapp: 'APPROVED' },
+					availability: 'in stock',
+					name: 'Product Title',
+					retailerId: 'SKU-01',
+					url: undefined,
+					description: 'Description',
+					price: 10000,
+					currency: 'INR',
+					isHidden: false
+				}
+			],
+			nextPageCursor: 'cursor-2'
+		})
+	})
+
+	it.each([undefined, ME_PN, ME_LID])(
+		'getCatalog for own account (%s) uses WAWebBizCatalogManagementFetchCatalogQuery on Facebook GraphQL',
+		async jid => {
+			serveTokens(['token-1', 'person-1'])
+			fetchMock.mockResolvedValue(
+				graphResponse({
+					data: {
+						xfb_whatsapp_catalog: {
+							product_catalog: {
+								products: [{ ...product, is_hidden: 'TRUE' }],
+								paging: { before: '', after: 'next-1' }
+							}
+						}
+					}
+				})
+			)
+
+			const result = await sock.getCatalog({ jid, limit: 25 })
+
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+			const { url, init, body } = sentGraph(0)
+			expect(url).toBe(FACEBOOK_GRAPHQL_ENDPOINT)
+			expect(init.headers).toMatchObject({ 'X-WA-Device-ID': '3' })
+			expect(body).toEqual({
+				access_token: 'token-1',
+				doc_id: QueryIds.CATALOG_FETCH_OWN,
+				locale: 'en_US',
+				variables: {
+					request: {
+						product_catalog: {
+							jid: ME_LID,
+							allow_shop_source: false,
+							width: '100',
+							height: '100',
+							limit: '25'
+						},
+						platform: 'WEB'
+					}
+				}
+			})
+			expect(result).toMatchObject({
+				nextPageCursor: 'next-1',
+				products: [{ id: '7000000000000001', isHidden: true }]
+			})
+		}
+	)
+
+	it('getCatalog handles an empty catalog and refreshes an expired token on own account', async () => {
+		serveTokens(['token-old', 'person-1'], ['token-new', 'person-1'])
+		fetchMock
+			.mockResolvedValueOnce(graphResponse({ errors: [{ code: 190, message: 'expired token' }] }))
+			.mockResolvedValueOnce(graphResponse({ data: { xfb_whatsapp_catalog: { product_catalog: null } } }))
+
+		await expect(sock.getCatalog({})).resolves.toEqual({ products: [], nextPageCursor: undefined })
+		expect(fetchMock).toHaveBeenCalledTimes(2)
+		expect(sentGraph(0).body.access_token).toBe('token-old')
+		expect(sentGraph(1).body.access_token).toBe('token-new')
+		expect(sentGraph(1).body.variables.request.product_catalog.limit).toBe('10')
+		expect(sentGraph(1).body.variables.request.product_catalog).not.toHaveProperty('after')
+	})
+
+	it('getCatalog surfaces GraphQL errors instead of timing out', async () => {
+		fetchMock.mockResolvedValue(graphResponse({ errors: [{ code: 404, message: 'catalog not found' }] }))
+
+		await expect(sock.getCatalog({ jid: OTHER })).rejects.toMatchObject({
+			message: 'GraphQL server error: catalog not found',
+			output: { statusCode: 400 }
+		})
+	})
+
+	it('parseCatalogGraphQL maps empty and missing catalogs', () => {
+		expect(parseCatalogGraphQL(null)).toEqual({ products: [], nextPageCursor: undefined })
+		expect(parseCatalogGraphQL({ product_catalog: { products: null, paging: null } })).toEqual({
+			products: [],
+			nextPageCursor: undefined
+		})
+		expect(parseProductGraphQL({ id: 'p1' })).toMatchObject({
+			id: 'p1',
+			name: '',
+			imageUrls: { requested: '', original: '' },
+			price: 0,
+			currency: '',
+			isHidden: false
+		})
+	})
+})
+
+describe('GraphQL transport selection', () => {
+	it('prefers an undici dispatcher from options over the agent', () => {
+		const dispatcher = { dispatch: () => {} }
+		const nodeAgent = new https.Agent()
+
+		expect(resolveGraphQLTransport(nodeAgent, dispatcher)).toEqual({ kind: 'fetch', dispatcher })
+		expect(resolveGraphQLTransport(dispatcher as never, undefined)).toEqual({ kind: 'fetch', dispatcher })
+	})
+
+	it('uses https.request for a Node proxy agent and plain fetch without one', () => {
+		const agent = new https.Agent()
+
+		expect(resolveGraphQLTransport(agent, undefined)).toEqual({ kind: 'node', agent })
+		expect(resolveGraphQLTransport(undefined, undefined)).toEqual({ kind: 'fetch' })
+	})
+
+	it('passes options.dispatcher to fetch for a catalog request', async () => {
+		const dispatcher = { dispatch: () => {} }
+		const sockWithDispatcher = makeBusinessSocket({
+			...DEFAULT_CONNECTION_CONFIG,
+			options: { dispatcher } as unknown as RequestInit
+		})
+		fetchMock.mockResolvedValue(
+			graphResponse({ data: { xwa_product_catalog_get_product_catalog: { product_catalog: { products: [] } } } })
+		)
+
+		await sockWithDispatcher.getCatalog({ jid: OTHER })
+
+		expect(sentGraph(0).init).toMatchObject({ dispatcher })
+	})
+})
+
+afterAll(() => fetchMock.mockRestore())
