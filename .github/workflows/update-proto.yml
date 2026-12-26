@@ -73,7 +73,7 @@ jobs:
           title: 'Whatsapp v${{steps.wa_proto_info.outputs.wa_version}} proto/version change'
           branch: 'update-proto/stable'
           delete-branch: true
-          draft: always-true
+          draft: true
           labels: 'update-proto'
           body: "Automated changes\nFound source JS URL: ${{steps.wa_proto_info.outputs.wa_js_url}}\nCurrent version: v${{steps.wa_proto_info.outputs.wa_version}}"
           add-paths: |
