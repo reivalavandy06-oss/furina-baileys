@@ -12,7 +12,7 @@ permissions:
 jobs:
   update-proto:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +41,9 @@ jobs:
           echo "wa_version=$WA_VERSION" >> $GITHUB_OUTPUT
           echo "wa_js_url=$WA_JS_URL" >> $GITHUB_OUTPUT
 
+      - name: Preserve fork proto fields
+        run: node scripts/preserve-fork-proto-fields.mjs
+
       - name: GenerateStatics
         run: yarn gen:protobuf
 
@@ -50,6 +53,19 @@ jobs:
           WA_NUMBERS=$(echo $WA_VERSION | sed "s/\./, /g")
           echo -e "{\n\t\"version\": [$WA_NUMBERS]\n}" > src/Defaults/baileys-version.json
 
+      - name: Type-check generated proto
+        run: |
+          ./node_modules/.bin/tsc --noEmit
+          ./node_modules/.bin/tsc -P tsconfig.cjs.json --noEmit
+
+      - name: Build
+        run: yarn build
+
+      - name: Test WAProto schema
+        run: |
+          NODE_OPTIONS=--max-old-space-size=4096 node --experimental-vm-modules node_modules/jest/bin/jest.js \
+            --testMatch '**/__tests__/WAProto/**/*.test.ts' --runInBand --forceExit
+
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v5
         with:
@@ -57,6 +73,7 @@ jobs:
           title: 'Whatsapp v${{steps.wa_proto_info.outputs.wa_version}} proto/version change'
           branch: 'update-proto/stable'
           delete-branch: true
+          draft: always-true
           labels: 'update-proto'
           body: "Automated changes\nFound source JS URL: ${{steps.wa_proto_info.outputs.wa_js_url}}\nCurrent version: v${{steps.wa_proto_info.outputs.wa_version}}"
           add-paths: |
