@@ -2,7 +2,7 @@ name: Update WhatsApp Version
 
 on:
   schedule:
-    # Run on the 1st of every month at 02:00 UTC
+    # Run every Sunday at 00:00 UTC
     - cron: '0 0 * * 0'
   workflow_dispatch:
 
@@ -13,7 +13,7 @@ permissions:
 jobs:
   update-version:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v4
@@ -44,45 +44,33 @@ jobs:
         id: update_version
         run: yarn update:version
 
-      - name: Check for changes
-        id: check_changes
+      - name: Type-check generated version
         run: |
-          if git diff --quiet; then
-            echo "has_changes=false" >> $GITHUB_OUTPUT
-          else
-            echo "has_changes=true" >> $GITHUB_OUTPUT
-          fi
+          ./node_modules/.bin/tsc --noEmit
+          ./node_modules/.bin/tsc -P tsconfig.cjs.json --noEmit
+
+      - name: Build
+        run: yarn build
 
       - name: Create Pull Request
-        if: steps.check_changes.outputs.has_changes == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          BRANCH_NAME="update-version/stable"
+        uses: peter-evans/create-pull-request@v8.1.4
+        with:
+          commit-message: 'chore: update WhatsApp Web version'
+          title: 'chore: update WhatsApp Web version'
+          base: master
+          branch: 'update-version/stable'
+          delete-branch: true
+          draft: always-true
+          body: |
+            Automated WhatsApp Web version update.
 
-          # Configure git
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+            This PR updates the WhatsApp Web client revision to the latest version fetched from `web.whatsapp.com`.
 
-          # Check if branch exists and delete it
-          git push origin --delete "$BRANCH_NAME" 2>/dev/null || true
-
-          # Create new branch, commit, and push
-          git checkout -b "$BRANCH_NAME"
-          git add src/Defaults/baileys-version.json src/Defaults/index.ts src/Utils/generics.ts
-          git commit -m "chore: update WhatsApp Web version"
-          git push origin "$BRANCH_NAME"
-
-          # Create PR using GitHub CLI
-          gh pr create \
-            --title "chore: update WhatsApp Web version" \
-            --body "Automated WhatsApp Web version update.
-
-          This PR updates the WhatsApp Web client revision to the latest version fetched from \`web.whatsapp.com\`.
-
-          **Files updated:**
-          - \`src/Defaults/baileys-version.json\`
-          - \`src/Defaults/index.ts\`
-          - \`src/Utils/generics.ts\`" \
-            --base master \
-            --head "$BRANCH_NAME" || echo "PR already exists or could not be created"
+            **Files updated:**
+            - `src/Defaults/baileys-version.json`
+            - `src/Defaults/index.ts`
+            - `src/Utils/generics.ts`
+          add-paths: |
+            src/Defaults/baileys-version.json
+            src/Defaults/index.ts
+            src/Utils/generics.ts
