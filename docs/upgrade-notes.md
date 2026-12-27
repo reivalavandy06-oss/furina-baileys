@@ -8,7 +8,7 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
-## Unreleased — Backport selektif Baileys 7.3.0
+## 1.8.0-furina-rc.6 — Backport selektif Baileys 7.3.0
 
 - Security: AES-GCM tag length, TOKEN_MAP prototype lookup, BufferJSON
   reviver strict keys, dan encryptedStream maxContentLength backport dari

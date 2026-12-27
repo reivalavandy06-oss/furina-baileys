@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.8.0-furina-rc.6 - 2026-12-27
+
 ### Added
 - Product list thumbnail (live test 2026-12-26): `sendProductList` menerima
   `headerImage?: { productId?: string; jpegThumbnail?: Buffer | Uint8Array }` dan
