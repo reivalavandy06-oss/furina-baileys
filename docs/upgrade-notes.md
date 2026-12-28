@@ -50,19 +50,21 @@ diubah oleh dokumen ini.
   status reaction ❤️ PASS (detail di Unreleased CHANGELOG);
   `groupAllowAdminReports` enable/disable + `groups.update`/metadata +
   `groupFetchAdminReports` 0→1 setelah `groupReportMessageToAdmins` =
-  API-level PASS (UI report dari HP NOT RUN); `groupFetchAllParticipating`
+  API-level + UI report dari HP PASS (2026-12-28: long-press pesan → "Kirim
+  untuk ditinjau admin" → OKE, pesan abu-abu, fetch 1 entri);
+  `groupFetchAllParticipating`
   31 grup (`addressingMode=lid`, `allowAdminReports=false`, `suspended=false`)
   ter-parse; presence: `available` saat connect sempat belum tampil, setelah
   kirim ulang ~40 detik setelah connect perangkat tertaut tampil `online`
   (PASS dengan catatan timing); `sendProductList` + `headerImage` (placeholder
-  & gambar katalog asli) PASS. NOT RUN: reaction removal, `suspended=true`,
-  keep-alive failure, retry live paksa, UI report-to-admins dari HP,
+  & gambar katalog asli) PASS; reaction removal PASS (emoji hilang dari viewer
+  list). NOT RUN: `suspended=true`, keep-alive failure, retry live paksa,
   communities/status@broadcast di luar status reaction.
 - Group admin reports (#3132): API `groupAllowAdminReports`,
   `groupFetchAdminReports`, `groupReportMessageToAdmins`, metadata
   `allowAdminReports`, `GroupAdminReport`, notifikasi `allow_admin_reports`/
   `not_allow_admin_reports` → `groups.update`; unit test lulus, live API-level
-  2026-12-28 PASS (UI report dari HP NOT RUN).
+  + UI report dari HP 2026-12-28 PASS.
 - Retry/receipt/event-buffer reliability: retry budget hardening (#3107/#3149/
   #3084), ack fallback saat receipt gagal (#3143), merge contact update dan
   antrian chat initial-sync (#3168/#3152); unit test lulus, live WhatsApp NOT RUN.
@@ -99,7 +101,8 @@ diubah oleh dokumen ini.
   bila mapping ada), retry memakai addressing status; unit test 6/6 dan full
   Jest 147 suites / 2032 tests lulus; live test 2026-12-28 PASS: reaction ❤️
   dari nomor kedua muncul di viewer list status pemilik (sebelum fix ditolak
-  `smax-invalid (479)`); reaction removal live NOT RUN; `adb36b9f`
+  `smax-invalid (479)`); reaction removal live PASS 2026-12-28 (text kosong,
+  emoji hilang dari viewer list); `adb36b9f`
   (`decrypt-fail: hide` pada retry enc) belum di-port.
 - Receipts/version fetch (#3304/#3266): deteksi LID/hosted-LID dan
   status@broadcast receipt; timeout AbortSignal 10s untuk fetch versi; unit test

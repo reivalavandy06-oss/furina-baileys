@@ -11,15 +11,18 @@
   `createParticipantNodes` menerima mode `optional`. Live test 2026-12-28
   (nomor kedua, pairing code): reaction ❤️ ke status pemilik nomor utama tampil
   di viewer list; sebelum fix server menolak `smax-invalid (479)`. Reaction
-  removal live NOT RUN. `adb36b9f` (`decrypt-fail: hide` pada retry enc) belum
-  di-port.
+  removal (text kosong) live PASS 2026-12-28: emoji reaksi hilang dari viewer
+  list. `adb36b9f` (`decrypt-fail: hide` pada retry enc) belum di-port.
 
 ### Verification
 - Live test 2026-12-28 pada tip `ec224238` (nomor kedua via pairing code):
-  status reaction ❤️ PASS (lihat Fixed), reaction removal live NOT RUN.
-  `groupAllowAdminReports(true/false)` memancarkan `groups.update` + metadata
-  dan `groupFetchAdminReports` berubah 0 → 1 setelah `groupReportMessageToAdmins`
-  (API-level PASS; UI report dari HP NOT RUN). `groupFetchAllParticipating`
+  status reaction ❤️ PASS (lihat Fixed), reaction removal PASS (emoji hilang
+  dari viewer list). `groupAllowAdminReports(true/false)` memancarkan
+  `groups.update` + metadata dan `groupFetchAdminReports` berubah 0 → 1
+  setelah `groupReportMessageToAdmins` (API-level PASS); UI report dari HP
+  PASS 2026-12-28 (long-press pesan → "Kirim untuk ditinjau admin" → OKE,
+  pesan tampil abu-abu, `groupFetchAdminReports` mengembalikan 1 entri).
+  `groupFetchAllParticipating`
   membaca 31 grup dengan `addressingMode=lid`, `allowAdminReports=false`, dan
   `suspended=false` (skenario `suspended=true` NOT RUN). Presence: `available`
   yang dikirim saat connect sempat belum terlihat di header chat; setelah kirim
@@ -29,8 +32,7 @@
   katalog bisnis lain (GraphQL read-only) menampilkan kartu produk lengkap;
   `headerImage` dengan thumbnail placeholder maupun gambar katalog asli
   keduanya tampil di bubble. NOT RUN: keep-alive failure, retry live paksa,
-  reaction removal, `suspended=true`, UI report-to-admins dari HP,
-  communities/status@broadcast di luar status reaction.
+  `suspended=true`, communities/status@broadcast di luar status reaction.
 
 ## 1.8.0-furina-rc.6 - 2026-12-27
 
@@ -59,7 +61,8 @@
   `not_allow_admin_reports` memancarkan `groups.update` dengan actor terbaru.
   Unit test lulus; live API-level 2026-12-28 PASS (`groupAllowAdminReports`
   true/false + `groups.update`/metadata, `groupFetchAdminReports` 0→1 setelah
-  `groupReportMessageToAdmins`); UI report dari HP NOT RUN.
+  `groupReportMessageToAdmins`); UI report dari HP 2026-12-28 PASS (long-press
+  pesan → "Kirim untuk ditinjau admin" → OKE, pesan tampil abu-abu).
 - Group suspension (backport upstream #3194): `GroupMetadata.suspended?` diisi
   `extractGroupMetadata` dari `<suspended/>`; notifikasi `suspended`/`unsuspended`
   memancarkan `groups.update` tanpa system message; merge `groups.update` di
