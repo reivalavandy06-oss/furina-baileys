@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed
+- Status reaction (backport upstream #3150 / `64e06c65d0`): reaksi/like ke
+  `status@broadcast` dikirim pairwise langsung ke poster status dan perangkat
+  sendiri (fanout `GROUP_DIRECT`, `<enc type="skmsg">` kosong, meta
+  `content_type="add_on"`) alih-alih sender-key broadcast; target di-resolve
+  PN→LID bila mapping ada, `assertSessions` best-effort, dan
+  `createParticipantNodes` menerima mode `optional`. Live test 2026-12-28
+  (nomor kedua, pairing code): reaction ❤️ ke status pemilik nomor utama tampil
+  di viewer list; sebelum fix server menolak `smax-invalid (479)`. Reaction
+  removal live NOT RUN. `adb36b9f` (`decrypt-fail: hide` pada retry enc) belum
+  di-port.
+
 ## 1.8.0-furina-rc.6 - 2026-12-27
 
 ### Added

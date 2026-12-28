@@ -73,6 +73,14 @@ diubah oleh dokumen ini.
   remoteJid + participant tanpa mutasi caller, SKDM status tanpa mediatype/
   decrypt-fail; `resolveStatusAddressing` fork tetap dipakai; unit test lulus,
   live WhatsApp NOT RUN.
+- Status reaction (#3150, upstream `64e06c65d0`): reaksi/like ke
+  `status@broadcast` dikirim pairwise ke poster status + perangkat sendiri
+  (empty `<enc type="skmsg">`, meta `content_type="add_on"`, target PN→LID
+  bila mapping ada), retry memakai addressing status; unit test 6/6 dan full
+  Jest 147 suites / 2032 tests lulus; live test 2026-12-28 PASS: reaction ❤️
+  dari nomor kedua muncul di viewer list status pemilik (sebelum fix ditolak
+  `smax-invalid (479)`); reaction removal live NOT RUN; `adb36b9f`
+  (`decrypt-fail: hide` pada retry enc) belum di-port.
 - Receipts/version fetch (#3304/#3266): deteksi LID/hosted-LID dan
   status@broadcast receipt; timeout AbortSignal 10s untuk fetch versi; unit test
   lulus, live WhatsApp NOT RUN.
