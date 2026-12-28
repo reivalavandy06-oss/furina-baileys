@@ -14,6 +14,24 @@
   removal live NOT RUN. `adb36b9f` (`decrypt-fail: hide` pada retry enc) belum
   di-port.
 
+### Verification
+- Live test 2026-12-28 pada tip `ec224238` (nomor kedua via pairing code):
+  status reaction ❤️ PASS (lihat Fixed), reaction removal live NOT RUN.
+  `groupAllowAdminReports(true/false)` memancarkan `groups.update` + metadata
+  dan `groupFetchAdminReports` berubah 0 → 1 setelah `groupReportMessageToAdmins`
+  (API-level PASS; UI report dari HP NOT RUN). `groupFetchAllParticipating`
+  membaca 31 grup dengan `addressingMode=lid`, `allowAdminReports=false`, dan
+  `suspended=false` (skenario `suspended=true` NOT RUN). Presence: `available`
+  yang dikirim saat connect sempat belum terlihat di header chat; setelah kirim
+  ulang `sendPresenceUpdate('available')` ~40 detik setelah connect, perangkat
+  tertaut tampil `online` (PASS dengan catatan timing; penyebab belum
+  dipastikan). `sendProductList` dari akun non-business dengan productId dari
+  katalog bisnis lain (GraphQL read-only) menampilkan kartu produk lengkap;
+  `headerImage` dengan thumbnail placeholder maupun gambar katalog asli
+  keduanya tampil di bubble. NOT RUN: keep-alive failure, retry live paksa,
+  reaction removal, `suspended=true`, UI report-to-admins dari HP,
+  communities/status@broadcast di luar status reaction.
+
 ## 1.8.0-furina-rc.6 - 2026-12-27
 
 ### Added
@@ -22,7 +40,10 @@
   mengirim `listMessage.productListInfo.headerImage`; `productId` default ke
   produk pertama, `jpegThumbnail` diteruskan sebagai `Uint8Array`. Live test
   WA Business: tanpa `headerImage` bubble hanya menampilkan jumlah item, dengan
-  `headerImage` thumbnail tampil.
+  `headerImage` thumbnail tampil. Live test 2026-12-28 (nomor kedua
+  non-business, katalog bisnis lain via GraphQL read-only): productId asli
+  menampilkan kartu produk lengkap; `headerImage` dengan thumbnail placeholder
+  maupun gambar katalog asli sama-sama tampil di bubble.
 - Business catalog (backport read-only dari upstream `4f1b4003a8` + token flow
   `25713f1d64`): `getCatalog` kini memakai GraphQL HTTP — katalog sendiri ke
   `graph.facebook.com/graphql` (`CATALOG_FETCH_OWN`, token ad-account via
@@ -36,13 +57,17 @@
   `GroupMetadata.allowAdminReports`, tipe `GroupAdminReport` +
   `extractGroupAdminReports`, dan notifikasi `allow_admin_reports`/
   `not_allow_admin_reports` memancarkan `groups.update` dengan actor terbaru.
-  Unit test lulus; live UI NOT RUN.
+  Unit test lulus; live API-level 2026-12-28 PASS (`groupAllowAdminReports`
+  true/false + `groups.update`/metadata, `groupFetchAdminReports` 0→1 setelah
+  `groupReportMessageToAdmins`); UI report dari HP NOT RUN.
 - Group suspension (backport upstream #3194): `GroupMetadata.suspended?` diisi
   `extractGroupMetadata` dari `<suspended/>`; notifikasi `suspended`/`unsuspended`
   memancarkan `groups.update` tanpa system message; merge `groups.update` di
   event-buffer memakai update terbaru, actor `author`/`authorPn`/`authorUsername`
   mengikuti update terbaru, dan `desc: undefined` dipertahankan. Unit test lulus;
-  live WhatsApp NOT RUN.
+  parsing field grup via `groupFetchAllParticipating` (31 grup,
+  `addressingMode=lid`, `allowAdminReports=false`, `suspended=false`) PASS;
+  skenario `suspended=true` live NOT RUN.
 
 ### Security
 - AES-GCM decrypt menolak ciphertext lebih pendek dari tag 16 byte dan memakai
@@ -284,7 +309,9 @@
   Newsletter #3292 read-only PASS (metadata invite-link/jid, fetch 5 item).
   NOT RUN: status@broadcast, communities, UI group admin reports, UI presence
   linked-device, keep-alive failure, retry live paksa, serta thumbnail
-  `sendProductList` dengan gambar katalog asli (masih unresolved).
+  `sendProductList` dengan gambar katalog asli (masih unresolved). Follow-up
+  live test 2026-12-28 (tip `ec224238`) menutup sebagian item; lihat bagian
+  Verification di Unreleased.
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 

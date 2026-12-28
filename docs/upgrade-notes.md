@@ -28,7 +28,11 @@ diubah oleh dokumen ini.
   `sendProductList` dengan productId asli tampil sebagai kartu jumlah item dan
   thumbnail baru muncul di bubble bila `productListInfo.headerImage`
   (`productId` + `jpegThumbnail`) diisi; opsi `headerImage` ditambahkan ke
-  `sendProductList`. `getCatalog` kini membaca katalog via GraphQL HTTP
+  `sendProductList`. Live test 2026-12-28: `sendProductList` dari akun
+  non-business memakai productId katalog bisnis lain (GraphQL read-only)
+  menampilkan kartu produk lengkap; `headerImage` dengan thumbnail placeholder
+  maupun gambar katalog asli keduanya tampil di bubble. `getCatalog` kini
+  membaca katalog via GraphQL HTTP
   (backport read-only `4f1b4003a8`): katalog sendiri ke Facebook GraphQL dengan
   token ad-account, katalog bisnis lain ke WhatsApp catalog GraphQL; legacy IQ
   `w:biz:catalog` tidak lagi dijawab server. `getCollections`/order/writes belum
@@ -42,16 +46,32 @@ diubah oleh dokumen ini.
   NOT RUN: status@broadcast, communities, UI group admin reports, UI presence
   linked-device, keep-alive failure, retry live paksa, dan thumbnail
   `sendProductList` dengan gambar katalog asli (unresolved).
+- Live test lanjutan 2026-12-28 (tip `ec224238`, nomor kedua via pairing code):
+  status reaction ❤️ PASS (detail di Unreleased CHANGELOG);
+  `groupAllowAdminReports` enable/disable + `groups.update`/metadata +
+  `groupFetchAdminReports` 0→1 setelah `groupReportMessageToAdmins` =
+  API-level PASS (UI report dari HP NOT RUN); `groupFetchAllParticipating`
+  31 grup (`addressingMode=lid`, `allowAdminReports=false`, `suspended=false`)
+  ter-parse; presence: `available` saat connect sempat belum tampil, setelah
+  kirim ulang ~40 detik setelah connect perangkat tertaut tampil `online`
+  (PASS dengan catatan timing); `sendProductList` + `headerImage` (placeholder
+  & gambar katalog asli) PASS. NOT RUN: reaction removal, `suspended=true`,
+  keep-alive failure, retry live paksa, UI report-to-admins dari HP,
+  communities/status@broadcast di luar status reaction.
 - Group admin reports (#3132): API `groupAllowAdminReports`,
   `groupFetchAdminReports`, `groupReportMessageToAdmins`, metadata
   `allowAdminReports`, `GroupAdminReport`, notifikasi `allow_admin_reports`/
-  `not_allow_admin_reports` → `groups.update`; unit test lulus, live UI NOT RUN.
+  `not_allow_admin_reports` → `groups.update`; unit test lulus, live API-level
+  2026-12-28 PASS (UI report dari HP NOT RUN).
 - Retry/receipt/event-buffer reliability: retry budget hardening (#3107/#3149/
   #3084), ack fallback saat receipt gagal (#3143), merge contact update dan
   antrian chat initial-sync (#3168/#3152); unit test lulus, live WhatsApp NOT RUN.
 - QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
   dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
-  unit test lulus, verifikasi UI live NOT RUN.
+  unit test lulus; live presence linked-device 2026-12-28 PASS dengan catatan
+  timing (perlu kirim ulang `available` ~40 detik setelah connect agar tampil
+  `online`; penyebab belum dipastikan); skenario tanpa push name belum diuji
+  live.
 - Retry sessions (#3305): canonical LID session id, fallback base-key cache,
   offline retry key-bundle guard; unit test lulus, live WhatsApp NOT RUN.
 - Communities (#3319): `<linked_groups parent_group_jid>` untuk leave,
