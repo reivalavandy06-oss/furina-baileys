@@ -59,8 +59,33 @@ const statusViewerKey = {
 const setup = async () => {
 	const { state, clear } = await makeSession()
 	state.creds.me = { id: '11111111111:1@s.whatsapp.net', lid: '100000000001:1@lid', name: 'Test' }
-	const sock = makeWASocket({ ...DEFAULT_CONNECTION_CONFIG, auth: state, markOnlineOnConnect: false })
+	const sock = makeWASocket({
+		...DEFAULT_CONNECTION_CONFIG,
+		auth: state,
+		markOnlineOnConnect: false,
+		makeSignalRepository: (auth, logger, pnFromLIDUSync) => {
+			const repo = DEFAULT_CONNECTION_CONFIG.makeSignalRepository(auth, logger, pnFromLIDUSync)
+			return {
+				...repo,
+				validateSession: async () => ({ exists: true }),
+				encryptMessage: async ({ data }: { jid: string; data: Uint8Array }) => ({
+					type: 'msg' as const,
+					ciphertext: data
+				})
+			} as unknown as typeof repo
+		}
+	})
 	const ws = sock.ws as unknown as FakeSocketClient
+	const devices = sock.userDevicesCache as unknown as { set: (key: string, value: unknown) => Promise<void> }
+	await devices.set('100000000001', [
+		{ user: '100000000001', device: 0, server: 'lid' },
+		{ user: '100000000001', device: 1, server: 'lid' },
+		{ user: '100000000001', device: 2, server: 'lid' }
+	])
+	await devices.set('200000000002', [
+		{ user: '200000000002', device: 0, server: 'lid' },
+		{ user: '200000000002', device: 3, server: 'lid' }
+	])
 
 	return {
 		sock,
@@ -81,8 +106,7 @@ describe('status send edit attributes', () => {
 		expect((await sent())[0]!.attrs).toMatchObject({
 			to: 'status@broadcast',
 			type: 'reaction',
-			edit: '7',
-			addressing_mode: 'lid'
+			edit: '7'
 		})
 
 		ws.sent.length = 0
