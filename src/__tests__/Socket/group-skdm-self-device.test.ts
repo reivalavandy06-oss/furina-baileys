@@ -102,7 +102,9 @@ const relayGroupMessage = async () => {
 			flushAll: () => {}
 		} as never,
 		auth: { creds, keys } as never,
-		makeSignalRepository: (auth: never, logger: never, pnFromLIDUSync: never) => {
+		makeSignalRepository: (
+			...[auth, logger, pnFromLIDUSync]: Parameters<NonNullable<SocketConfig['makeSignalRepository']>>
+		) => {
 			const repo = DEFAULT_CONNECTION_CONFIG.makeSignalRepository(auth, logger, pnFromLIDUSync)
 			return {
 				...repo,
@@ -118,7 +120,7 @@ const relayGroupMessage = async () => {
 				getSenderKeyDistributionMessage: async () => new Uint8Array([4, 5])
 			}
 		}
-	} as SocketConfig)
+	})
 	const ws = sock.ws as unknown as FakeSocketClient
 
 	const sentNodes: BinaryNode[] = []
