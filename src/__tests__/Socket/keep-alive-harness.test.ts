@@ -100,8 +100,22 @@ const isPingIq = (node: BinaryNode) => node.tag === 'iq' && node.attrs.type === 
 const setup = async (config: Partial<SocketConfig> = {}) => {
 	const { state, clear } = await makeSession()
 	state.creds.me = { id: '15550000001:1@s.whatsapp.net', name: 'Test User' }
+	const logs: string[] = []
+	const logger = {
+		level: 'silent',
+		child: () => logger,
+		trace: () => {},
+		debug: () => {},
+		info: (a: unknown, b?: unknown) =>
+			logs.push(typeof b === 'string' ? b : String((a as { msg?: string })?.msg ?? '')),
+		warn: () => {},
+		error: (a: unknown, b?: unknown) =>
+			logs.push(`ERR ${typeof b === 'string' ? b : String((a as { msg?: string })?.msg ?? '')}`),
+		fatal: () => {}
+	}
 	const sock = makeSocket({
 		...DEFAULT_CONNECTION_CONFIG,
+		logger: logger,
 		auth: state,
 		keepAliveIntervalMs: 1000,
 		defaultQueryTimeoutMs: 5000,
@@ -113,11 +127,21 @@ const setup = async (config: Partial<SocketConfig> = {}) => {
 
 	const openAndWaitForFirstPing = async (pingCount: { value: number }) => {
 		ws.emit('open')
-		for (let i = 0; i < 60 && pingCount.value === 0; i++) {
+		for (let i = 0; i < 400 && pingCount.value === 0; i++) {
 			// let real promise/microtask work (handshake frames) settle before advancing fake timers
 			await new Promise(resolve => setImmediate(resolve))
-			await jest.advanceTimersByTimeAsync(1000)
-			await flush(2)
+			if (logs.some(entry => entry.includes('error in validating connection'))) {
+				throw new Error(`handshake failed: ${logs.slice(-5).join(' | ')}`)
+			}
+			if (logs.some(entry => entry.includes('logging in') || entry.includes('not logged in'))) {
+				await flush(4)
+				await jest.advanceTimersByTimeAsync(1000)
+				await flush(2)
+			}
+		}
+
+		if (pingCount.value === 0) {
+			throw new Error(`no keep-alive ping observed; logs: ${logs.slice(-8).join(' | ')}`)
 		}
 	}
 
