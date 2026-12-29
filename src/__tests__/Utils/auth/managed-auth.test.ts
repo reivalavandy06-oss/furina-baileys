@@ -7,6 +7,13 @@ let failure: Error | undefined
 let closeFailure: Error | undefined
 let writeGate: ReturnType<typeof deferred> | undefined
 let writeEntered: ReturnType<typeof deferred> | undefined
+type CapturedRedisOptions = {
+	url?: string
+	RESP?: 2 | 3
+	commandOptions?: { timeout?: number }
+}
+
+let capturedRedisOptions: CapturedRedisOptions[] = []
 const client = {
 	...makeFakeRedis(),
 	connect: async () => {
@@ -22,7 +29,16 @@ const client = {
 		if (closeFailure) throw closeFailure
 	}
 }
-jest.unstable_mockModule('redis', () => ({ createClient: () => client }), { virtual: true })
+jest.unstable_mockModule(
+	'redis',
+	() => ({
+		createClient: (options?: CapturedRedisOptions) => {
+			capturedRedisOptions.push(options ?? {})
+			return client
+		}
+	}),
+	{ virtual: true }
+)
 jest.unstable_mockModule(
 	'better-sqlite3',
 	() => ({
@@ -75,6 +91,7 @@ describe('library-owned auth lifecycle', () => {
 		closeFailure = undefined
 		writeGate = undefined
 		writeEntered = undefined
+		capturedRedisOptions = []
 	})
 	it('preserves the historical object shape and closes an internally created client exactly once', async () => {
 		const auth = await useRedisAuthState()
@@ -142,5 +159,15 @@ describe('library-owned auth lifecycle', () => {
 		const legacy = createRedisAuthStore(client)
 		await Promise.all([legacy.close?.(), legacy.close?.()])
 		expect(quitCount).toBe(1)
+	})
+	it('passes explicit RESP2 and command timeout defaults to the Redis client', async () => {
+		const auth = await useRedisAuthState({ url: 'redis://localhost:6379' })
+
+		expect(capturedRedisOptions).toHaveLength(1)
+		expect(capturedRedisOptions[0]?.url).toBe('redis://localhost:6379')
+		expect(capturedRedisOptions[0]?.RESP).toBe(2)
+		expect(capturedRedisOptions[0]?.commandOptions?.timeout).toBe(30_000)
+
+		await closeAuthState(auth)
 	})
 })

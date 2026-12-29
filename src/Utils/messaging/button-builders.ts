@@ -100,22 +100,29 @@ export function toNativeButton(b: FurinaButton): NativeButton {
 	}
 }
 
-// Node biz+bot: kunci biar native button render di nomor PERSONAL.
+// Jalur umum selalu mengirim native_flow v9 mixed; node bot hanya untuk
+// cabang khusus (review_and_pay, SPECIAL_V2, payment_info) dan carousel.
 // Group nggak butuh node bot.
 const SPECIAL_V2 = ['mpm', 'cta_catalog', 'send_location', 'call_permission_request', 'wa_payment_transaction_details', 'automated_greeting_message_view_catalog']
+
+const MIXED_NATIVE_FLOW = 'mixed'
 
 export function buildButtonNodes(buttons: NativeButton[], jid: string): BinaryNode[] {
 	const first = buttons[0]?.name ?? ''
 	let bizAttrs: Record<string, string> = {}
 	let nativeFlow: BinaryNode
+	let includeBot = true
 
 	if (first === 'review_and_pay') {
 		bizAttrs = { native_flow_name: 'order_details' }
 		nativeFlow = { tag: 'native_flow', attrs: { v: '2', name: first } }
 	} else if (SPECIAL_V2.includes(first)) {
 		nativeFlow = { tag: 'native_flow', attrs: { v: '2', name: first } }
+	} else if (first === 'payment_info') {
+		nativeFlow = { tag: 'native_flow', attrs: { name: 'payment_info' } }
 	} else {
-		nativeFlow = { tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }
+		nativeFlow = { tag: 'native_flow', attrs: { v: '9', name: MIXED_NATIVE_FLOW } }
+		includeBot = false
 	}
 
 	const nodes: BinaryNode[] = [
@@ -125,7 +132,7 @@ export function buildButtonNodes(buttons: NativeButton[], jid: string): BinaryNo
 			content: [{ tag: 'interactive', attrs: { type: 'native_flow', v: '1' }, content: [nativeFlow] }],
 		},
 	]
-	if (!isJidGroup(jid)) nodes.push({ tag: 'bot', attrs: { biz_bot: '1' } })
+	if (includeBot && !isJidGroup(jid)) nodes.push({ tag: 'bot', attrs: { biz_bot: '1' } })
 	return nodes
 }
 

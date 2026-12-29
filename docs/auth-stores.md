@@ -82,8 +82,10 @@ file korup yang disalin.
 Install driver secara manual (optional peer dependency):
 
 ```bash
-npm install better-sqlite3
+npm install better-sqlite3@^13.2.0
 ```
+
+Peer dependency yang dideklarasikan adalah `^13.2.0`.
 
 ```javascript
 const { useSQLiteAuthState } = require('@vanzzz/furina-baileys')

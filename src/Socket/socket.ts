@@ -113,14 +113,16 @@ export const makeSocket = (config: SocketConfig) => {
 		)
 	}
 
-	const url = typeof waWebSocketUrl === 'string' ? new URL(waWebSocketUrl) : waWebSocketUrl
+	const url = new URL(waWebSocketUrl)
 
 	if (config.mobile || url.protocol === 'tcp:') {
 		throw new Boom('Mobile API is not supported anymore', { statusCode: DisconnectReason.loggedOut })
 	}
 
-	if (url.protocol === 'wss' && authState?.creds?.routingInfo) {
-		url.searchParams.append('ED', authState.creds.routingInfo.toString('base64url'))
+	// Only the default endpoint should inherit account routing data. Leave custom URLs untouched.
+	const route = authState?.creds?.routingInfo
+	if (url.href === 'wss://web.whatsapp.com/ws/chat' && Buffer.isBuffer(route) && route.length) {
+		url.searchParams.set('ED', route.toString('base64url'))
 	}
 
 	/** ephemeral key pair used to encrypt/decrypt communication. Unique for each connection */
@@ -134,6 +136,11 @@ export const makeSocket = (config: SocketConfig) => {
 	})
 
 	const ws = new WebSocketClient(url, config)
+
+	const logListenerError = (err: unknown, event: string | symbol) => {
+		logger.error({ err, event: String(event) }, 'error in handling received frame')
+	}
+	ws.onListenerError = logListenerError
 
 	ws.connect()
 
@@ -389,6 +396,7 @@ export const makeSocket = (config: SocketConfig) => {
 	let lastDateRecv: Date
 	let epoch = 1
 	let keepAliveReq: NodeJS.Timeout
+	let keepAliveGeneration = 0
 	let qrTimer: NodeJS.Timeout
 	let closed = false
 
@@ -447,8 +455,9 @@ export const makeSocket = (config: SocketConfig) => {
 
 		const keyEnc = noise.processHandshake(handshake, creds.noiseKey)
 
+		const pendingPairing = creds.pairingCode && !creds.account && !creds.signalIdentities?.length
 		let node: proto.IClientPayload
-		if (!creds.me) {
+		if (!creds.me || pendingPairing) {
 			node = generateRegistrationNode(creds, config)
 			logger.info({ node }, 'not logged in, attempting registration...')
 		} else {
@@ -589,43 +598,80 @@ export const makeSocket = (config: SocketConfig) => {
 		}
 	}
 
-	const onMessageReceived = async (data: Buffer) => {
-		await noise.decodeFrame(data, frame => {
-			// reset ping timeout
-			lastDateRecv = new Date()
+	const emitFrameEvent = (event: string, frame: Uint8Array | BinaryNode) => {
+		try {
+			return ws.emit(event, frame)
+		} catch (err) {
+			logListenerError(err, event)
+			return true
+		}
+	}
 
-			let anyTriggered = false
+	const handleFrame = (frame: Uint8Array | BinaryNode) => {
+		// reset ping timeout
+		lastDateRecv = new Date()
 
-			anyTriggered = ws.emit('frame', frame)
-			// if it's a binary node
-			if (!(frame instanceof Uint8Array)) {
-				const msgId = frame.attrs.id
+		let anyTriggered = false
 
-				if (logger.level === 'trace') {
-					logger.trace({ xml: binaryNodeToString(frame), msg: 'recv xml' })
-				}
+		anyTriggered = emitFrameEvent('frame', frame)
+		// if it's a binary node
+		if (!(frame instanceof Uint8Array)) {
+			const msgId = frame.attrs.id
 
-				/* Check if this is a response to a message we sent */
-				anyTriggered = ws.emit(`${DEF_TAG_PREFIX}${msgId}`, frame) || anyTriggered
-				/* Check if this is a response to a message we are expecting */
-				const l0 = frame.tag
-				const l1 = frame.attrs || {}
-				const l2 = Array.isArray(frame.content) ? frame.content[0]?.tag : ''
-
-				for (const key of Object.keys(l1)) {
-					anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]},${l2}`, frame) || anyTriggered
-					anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]}`, frame) || anyTriggered
-					anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},${key}`, frame) || anyTriggered
-				}
-
-				anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0},,${l2}`, frame) || anyTriggered
-				anyTriggered = ws.emit(`${DEF_CALLBACK_PREFIX}${l0}`, frame) || anyTriggered
-
-				if (!anyTriggered && logger.level === 'debug') {
-					logger.debug({ unhandled: true, msgId, fromMe: false, frame }, 'communication recv')
-				}
+			if (logger.level === 'trace') {
+				logger.trace({ xml: binaryNodeToString(frame), msg: 'recv xml' })
 			}
-		})
+
+			/* Check if this is a response to a message we sent */
+			anyTriggered = emitFrameEvent(`${DEF_TAG_PREFIX}${msgId}`, frame) || anyTriggered
+			/* Check if this is a response to a message we are expecting */
+			const l0 = frame.tag
+			const l1 = frame.attrs || {}
+			const l2 = Array.isArray(frame.content) ? frame.content[0]?.tag : ''
+
+			for (const key of Object.keys(l1)) {
+				anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]},${l2}`, frame) || anyTriggered
+				anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},${key}:${l1[key]}`, frame) || anyTriggered
+				anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},${key}`, frame) || anyTriggered
+			}
+
+			anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0},,${l2}`, frame) || anyTriggered
+			anyTriggered = emitFrameEvent(`${DEF_CALLBACK_PREFIX}${l0}`, frame) || anyTriggered
+
+			if (!anyTriggered && logger.level === 'debug') {
+				logger.debug({ unhandled: true, msgId, fromMe: false, frame }, 'communication recv')
+			}
+		}
+	}
+
+	const onMessageReceived = async (data: Buffer) => {
+		try {
+			await noise.decodeFrame(data, frame => {
+				try {
+					handleFrame(frame)
+				} catch (err) {
+					logger.error(
+						{ err, tag: frame instanceof Uint8Array ? undefined : frame.tag },
+						'error in handling received frame'
+					)
+				}
+			})
+		} catch (err) {
+			logger.error({ err }, 'error in decoding frame')
+			void end(err instanceof Error ? err : new Error(String(err))).catch(() => undefined)
+		}
+	}
+
+	let didStartBuffer = false
+	/** These events were already acked, so the server won't send them again on the next connection */
+	const releaseBufferedEvents = () => {
+		didStartBuffer = false
+		try {
+			ev.flush()
+		} catch (err) {
+			// a listener threw; the close still has to be reported
+			logger.error({ err }, 'error in releasing buffered events')
+		}
 	}
 
 	const end = async (error: Error | undefined) => {
@@ -637,6 +683,7 @@ export const makeSocket = (config: SocketConfig) => {
 		closed = true
 		logger.info({ trace: error?.stack }, error ? 'connection errored' : 'connection closed')
 
+		keepAliveGeneration += 1
 		clearInterval(keepAliveReq)
 		clearTimeout(qrTimer)
 
@@ -659,6 +706,8 @@ export const makeSocket = (config: SocketConfig) => {
 				logger.error({ err }, 'error in socket end handler')
 			}
 		}
+
+		releaseBufferedEvents()
 
 		ev.emit('connection.update', {
 			connection: 'close',
@@ -695,8 +744,10 @@ export const makeSocket = (config: SocketConfig) => {
 		})
 	}
 
-	const startKeepAliveRequest = () =>
-		(keepAliveReq = setInterval(() => {
+	const startKeepAliveRequest = () => {
+		clearInterval(keepAliveReq)
+		const generation = ++keepAliveGeneration
+		keepAliveReq = setInterval(() => {
 			if (!lastDateRecv) {
 				lastDateRecv = new Date()
 			}
@@ -710,22 +761,33 @@ export const makeSocket = (config: SocketConfig) => {
 				void end(new Boom('Connection was lost', { statusCode: DisconnectReason.connectionLost }))
 			} else if (ws.isOpen) {
 				// if its all good, send a keep alive request
-				query({
+				const id = generateMessageTag()
+				const ping: BinaryNode = {
 					tag: 'iq',
-					attrs: {
-						id: generateMessageTag(),
-						to: S_WHATSAPP_NET,
-						type: 'get',
-						xmlns: 'w:p'
-					},
+					attrs: { id, to: S_WHATSAPP_NET, type: 'get', xmlns: 'w:p' },
 					content: [{ tag: 'ping', attrs: {} }]
-				}).catch(err => {
-					logger.error({ trace: err.stack }, 'error in sending keep alive')
-				})
+				}
+				// Any reply shows the connection works, even an error one, so this doesn't use query()
+				Promise.all([waitForMessage(id, keepAliveIntervalMs + 5000), sendNode(ping)])
+					.then(([reply]) => {
+						// this fork's waitForMessage resolves to undefined on timeout instead of throwing
+						if (!reply) {
+							throw new Boom('Timed Out', { statusCode: DisconnectReason.timedOut })
+						}
+					})
+					.catch(err => {
+						logger.error({ trace: err.stack }, 'error in sending keep alive')
+						if (generation === keepAliveGeneration && !closed) {
+							void end(
+								new Boom('Connection was lost', { statusCode: DisconnectReason.connectionLost })
+							)
+						}
+					})
 			} else {
 				logger.warn('keep alive called when WS not open')
 			}
-		}, keepAliveIntervalMs))
+		}, keepAliveIntervalMs)
+	}
 	/** i have no idea why this exists. pls enlighten me */
 	const sendPassiveIq = (tag: 'passive' | 'active') =>
 		query({
@@ -786,14 +848,35 @@ const getPairingCodePlatform = (browser: string[]) => {
 			throw new Error('Custom pairing code must be exactly 8 chars')
 		}
 
-		authState.creds.pairingCode = pairingCode
-
-		authState.creds.me = {
+		const previous = { me: authState.creds.me, pairingCode: authState.creds.pairingCode }
+		const me = {
 			id: jidEncode(phoneNumber, 's.whatsapp.net'),
 			name: '~'
 		}
+		authState.creds.pairingCode = pairingCode
+		authState.creds.me = me
 		ev.emit('creds.update', authState.creds)
-		await sendNode({
+		// companion_hello is an RPC in WA Web (WASmaxMdCompanionHelloRPC): wait for the reply,
+		// so a refused request (bad-request, rate-overlimit, ...) rejects instead of returning a code that can never link
+		try {
+			await sendCompanionHello(me.id, pairingCode)
+		} catch (error) {
+			// without this, the next connection would see creds.me and log in with credentials that were never registered.
+			// Leave the creds alone if a later call has replaced them.
+			if (authState.creds.pairingCode === pairingCode && authState.creds.me === me) {
+				authState.creds.pairingCode = previous.pairingCode
+				authState.creds.me = previous.me
+				ev.emit('creds.update', authState.creds)
+			}
+
+			throw error
+		}
+
+		return pairingCode
+	}
+
+	const sendCompanionHello = async (jid: string, pairingCode: string) =>
+		query({
 			tag: 'iq',
 			attrs: {
 				to: S_WHATSAPP_NET,
@@ -805,7 +888,7 @@ const getPairingCodePlatform = (browser: string[]) => {
 				{
 					tag: 'link_code_companion_reg',
 					attrs: {
-						jid: authState.creds.me.id,
+						jid,
 						stage: 'companion_hello',
 
 						should_show_push_notification: 'true'
@@ -814,7 +897,7 @@ const getPairingCodePlatform = (browser: string[]) => {
 						{
 							tag: 'link_code_pairing_wrapped_companion_ephemeral_pub',
 							attrs: {},
-							content: await generatePairingKey()
+							content: await generatePairingKey(pairingCode)
 						},
 						{
 							tag: 'companion_server_auth_key_pub',
@@ -834,19 +917,17 @@ const getPairingCodePlatform = (browser: string[]) => {
 						{
 							tag: 'link_code_pairing_nonce',
 							attrs: {},
-							content: '0'
+							content: Buffer.alloc(1)
 						}
 					]
 				}
 			]
 		})
-		return authState.creds.pairingCode
-	}
 
-	async function generatePairingKey() {
+	async function generatePairingKey(pairingCode: string) {
 		const salt = randomBytes(32)
 		const randomIv = randomBytes(16)
-		const key = await derivePairingCodeKey(authState.creds.pairingCode!, salt)
+		const key = await derivePairingCodeKey(pairingCode, salt)
 		const ciphered = aesEncryptCTR(authState.creds.pairingEphemeralKeyPair.public, key, randomIv)
 		return Buffer.concat([salt, randomIv, ciphered])
 	}
@@ -886,6 +967,25 @@ const getPairingCodePlatform = (browser: string[]) => {
 		'CB:xmlstreamend',
 		() => void end(new Boom('Connection Terminated by Server', { statusCode: DisconnectReason.connectionClosed }))
 	)
+	// Answer server-initiated pings (WAWebHandleStanzaCommon / WASmaxPingsServerPingRPC).
+	// Unanswered server pings cause <stream:error><ping/></stream:error> kicks.
+	ws.on('CB:iq,xmlns:urn:xmpp:ping', async (stanza: BinaryNode) => {
+		if (stanza.attrs.type !== 'get') {
+			return
+		}
+
+		await sendNode({
+			tag: 'iq',
+			attrs: {
+				to: stanza.attrs.from || S_WHATSAPP_NET,
+				type: 'result',
+				id: stanza.attrs.id || generateMessageTag()
+			}
+		}).catch(err => {
+			logger.warn({ err, id: stanza.attrs.id }, 'failed to reply to server ping')
+		})
+	})
+
 	// QR gen
 	ws.on('CB:iq,type:set,pair-device', async (stanza: BinaryNode) => {
 		const iq: BinaryNode = {
@@ -919,10 +1019,10 @@ const getPairingCodePlatform = (browser: string[]) => {
 			const ref = (refNode.content as Buffer).toString('utf-8')
 			const qr = buildPairingQRData(ref, noiseKeyB64, identityKeyB64, advB64, browser)
 
-			ev.emit('connection.update', { qr })
-
+			// set before the QR goes out: a listener may close the socket, which clears this timer
 			qrTimer = setTimeout(genPairQR, qrMs)
 			qrMs = qrTimeout || 20_000 // shorter subsequent qrs
+			ev.emit('connection.update', { qr })
 		}
 
 		genPairQR()
@@ -1039,7 +1139,6 @@ const getPairingCodePlatform = (browser: string[]) => {
 		}
 	})
 
-	let didStartBuffer = false
 	process.nextTick(() => {
 		if (creds.me?.id) {
 			// start buffering important events
@@ -1058,6 +1157,7 @@ const getPairingCodePlatform = (browser: string[]) => {
 
 		logger.info(`handled ${offlineNotifs} offline messages/notifications`)
 		if (didStartBuffer) {
+			didStartBuffer = false
 			ev.flush()
 			logger.trace('flushed events for initial buffer')
 		}
@@ -1152,7 +1252,11 @@ const getPairingCodePlatform = (browser: string[]) => {
 					: undefined,
 			enforcementType: queryResult?.enforcement_type ?? ReachoutTimelockEnforcementType.DEFAULT
 		}
-		ev.emit('connection.update', { reachoutTimeLock: result })
+		// WAWebMexFetchReachoutTimelockJob treats an empty answer as an error, so don't report it as a lifted restriction
+		if (queryResult) {
+			ev.emit('connection.update', { reachoutTimeLock: result })
+		}
+
 		return result
 	}
 

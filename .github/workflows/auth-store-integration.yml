@@ -34,6 +34,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
+    strategy:
+      fail-fast: false
+      matrix:
+        redis: ['5.12.5', '6.4.0']
+        mongodb: ['6.22.0', '7.10.1']
+
     services:
       redis:
         image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
@@ -83,7 +89,7 @@ jobs:
 
       - name: Install optional test drivers
         run: |
-          node .yarn/releases/yarn-4.18.1.cjs add -D better-sqlite3@^11.0.0 redis@^5.0.0 mongodb@^6.0.0
+          node .yarn/releases/yarn-4.18.1.cjs add -D better-sqlite3@^13.2.0 redis@${{ matrix.redis }} mongodb@${{ matrix.mongodb }}
           git checkout -- package.json yarn.lock
           node --input-type=module -e "for (const pkg of ['better-sqlite3', 'redis', 'mongodb']) { await import(pkg); console.log('LOADED:', pkg); }"
 

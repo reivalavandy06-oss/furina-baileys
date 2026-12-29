@@ -1,3 +1,4 @@
+import { jest } from '@jest/globals'
 import * as fs from 'fs'
 import * as http from 'http'
 import { Agent } from 'https'
@@ -8,7 +9,10 @@ import type { MediaConnInfo, SocketConfig } from '../../Types'
 import type { ILogger } from '../../Utils/logger'
 import {
 	encryptedStream,
+	extractImageThumb,
 	extractVideoThumb,
+	generateProfilePicture,
+	getAudioWaveform,
 	getWAUploadToServer,
 	type UploadParams,
 	uploadWithNodeHttp
@@ -272,6 +276,36 @@ describe('uploadWithNodeHttp', () => {
 		expect(capturedHeaders?.['authorization']).toBe('Bearer token123')
 	})
 
+	it('keeps credentials away from another origin a redirect leads to', async () => {
+		let received: http.IncomingHttpHeaders | undefined
+		const other = http.createServer((req, res) => {
+			received = req.headers
+			req.resume().on('end', () => res.end(JSON.stringify({ success: true })))
+		})
+		await new Promise<void>(resolve => other.listen(0, resolve))
+		try {
+			const { port } = other.address() as { port: number }
+			await startServer((req, res) => {
+				req.resume()
+				res.writeHead(307, { Location: `http://localhost:${port}/final` })
+				res.end()
+			})
+
+			await uploadWithNodeHttp({
+				url: `http://localhost:${serverPort}/upload`,
+				filePath: tempFilePath,
+				headers: { 'X-Trace': 'trace-1', Authorization: 'secret', cookie: 'a=b', 'Proxy-Authorization': 'secret' }
+			})
+
+			expect(received?.['x-trace']).toBe('trace-1')
+			for (const name of ['authorization', 'cookie', 'proxy-authorization']) {
+				expect(received).not.toHaveProperty(name)
+			}
+		} finally {
+			await new Promise(resolve => other.close(resolve))
+		}
+	})
+
 	it('should re-stream file content on redirect', async () => {
 		const expectedResponse = { success: true }
 		let finalReceivedBody = ''
@@ -371,6 +405,87 @@ describe('getWAUploadToServer', () => {
 			ts: undefined
 		})
 		expect((fetchInit as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher).toBeUndefined()
+	})
+
+	it('preserves Headers instances in config.options.headers', async () => {
+		let capturedHeaders: Record<string, string> | undefined
+		globalThis.fetch = (async (_input, init) => {
+			capturedHeaders = init?.headers as Record<string, string>
+			return new Response(JSON.stringify({ url: 'https://example.com/media', direct_path: '/media' }), {
+				headers: { 'Content-Type': 'application/json' }
+			})
+		}) as typeof fetch
+
+		const mediaConn: MediaConnInfo = {
+			auth: 'auth-token',
+			ttl: 60,
+			hosts: [{ hostname: 'upload.example.com', maxContentLengthBytes: 1024 }],
+			fetchDate: new Date()
+		}
+		const upload = getWAUploadToServer(
+			{
+				customUploadHosts: [],
+				logger: createLogger(),
+				options: {
+					headers: new Headers({
+						'X-Custom-Header': 'upload-val',
+						origin: 'https://other.example',
+						'content-type': 'text/plain'
+					})
+				}
+			} as Partial<SocketConfig> as SocketConfig,
+			async () => mediaConn
+		)
+
+		await upload(tempFilePath, { fileEncSha256B64: 'abc123', mediaType: 'image' })
+
+		expect(capturedHeaders).toBeDefined()
+		const normalized = new Headers(capturedHeaders)
+		expect(normalized.get('x-custom-header')).toBe('upload-val')
+		expect(normalized.get('origin')).toBe('https://web.whatsapp.com')
+		expect(normalized.get('content-type')).toBe('application/octet-stream')
+	})
+
+	it('overrides lowercase origin and content-type headers without leaving duplicate keys', async () => {
+		let capturedHeaders: Record<string, string> | undefined
+		globalThis.fetch = (async (_input, init) => {
+			capturedHeaders = init?.headers as Record<string, string>
+			return new Response(JSON.stringify({ url: 'https://example.com/media', direct_path: '/media' }), {
+				headers: { 'Content-Type': 'application/json' }
+			})
+		}) as typeof fetch
+
+		const mediaConn: MediaConnInfo = {
+			auth: 'auth-token',
+			ttl: 60,
+			hosts: [{ hostname: 'upload.example.com', maxContentLengthBytes: 1024 }],
+			fetchDate: new Date()
+		}
+		const upload = getWAUploadToServer(
+			{
+				customUploadHosts: [],
+				logger: createLogger(),
+				options: {
+					headers: {
+						origin: 'https://other.example',
+						'content-type': 'text/plain',
+						'X-Trace': 'trace-1'
+					}
+				}
+			} as Partial<SocketConfig> as SocketConfig,
+			async () => mediaConn
+		)
+
+		await upload(tempFilePath, { fileEncSha256B64: 'abc123', mediaType: 'image' })
+
+		expect(capturedHeaders).toBeDefined()
+		const keys = Object.keys(capturedHeaders!).map(k => k.toLowerCase())
+		expect(keys.filter(k => k === 'origin')).toHaveLength(1)
+		expect(keys.filter(k => k === 'content-type')).toHaveLength(1)
+		const normalized = new Headers(capturedHeaders)
+		expect(normalized.get('origin')).toBe('https://web.whatsapp.com')
+		expect(normalized.get('content-type')).toBe('application/octet-stream')
+		expect(normalized.get('x-trace')).toBe('trace-1')
 	})
 })
 
@@ -491,6 +606,80 @@ describe('encryptedStream', () => {
 			await cleanupFiles([result.encFilePath, result.originalFilePath])
 		}
 	})
+
+	describe('remote maxContentLength', () => {
+		let server: http.Server
+		let baseUrl: string
+
+		beforeAll(async () => {
+			server = http.createServer((req, res) => {
+				const chunkSizes = (req.url ?? '/').slice(1).split(',').map(Number)
+				res.writeHead(200, { 'Content-Type': 'application/octet-stream' })
+				let timer: ReturnType<typeof setTimeout> | undefined
+				res.on('close', () => {
+					if (timer) {
+						clearTimeout(timer)
+					}
+				})
+				const writeNext = (i: number) => {
+					if (res.destroyed || res.writableEnded) {
+						return
+					}
+
+					if (i >= chunkSizes.length) {
+						res.end()
+						return
+					}
+
+					res.write(Buffer.alloc(chunkSizes[i]!, 1))
+					timer = setTimeout(() => writeNext(i + 1), 20)
+				}
+
+				writeNext(0)
+			})
+			await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+			const { port } = server.address() as { port: number }
+			baseUrl = `http://127.0.0.1:${port}`
+		})
+
+		afterAll(async () => {
+			server.closeAllConnections()
+			await new Promise<void>(resolve => server.close(() => resolve()))
+		})
+
+		it('should accept a single-chunk response whose size equals maxContentLength', async () => {
+			const result = await encryptedStream({ url: `${baseUrl}/100` }, 'document', {
+				opts: { maxContentLength: 100 } as any
+			})
+
+			try {
+				expect(result.fileLength).toBe(100)
+			} finally {
+				await cleanupFiles([result.encFilePath, result.originalFilePath])
+			}
+		})
+
+		it('should accept a multi-chunk response within maxContentLength', async () => {
+			// total (100) <= limit (100), but total + last chunk (150) > limit
+			const result = await encryptedStream({ url: `${baseUrl}/50,50` }, 'document', {
+				opts: { maxContentLength: 100 } as any
+			})
+
+			try {
+				expect(result.fileLength).toBe(100)
+			} finally {
+				await cleanupFiles([result.encFilePath, result.originalFilePath])
+			}
+		})
+
+		it('should reject a response whose total size exceeds maxContentLength', async () => {
+			await expect(
+				encryptedStream({ url: `${baseUrl}/50,51` }, 'document', {
+					opts: { maxContentLength: 100 } as any
+				})
+			).rejects.toThrow('content length exceeded when encrypting "remote"')
+		})
+	})
 })
 
 describe('extractVideoThumb input validation', () => {
@@ -514,5 +703,108 @@ describe('extractVideoThumb input validation', () => {
 
 	it('rejects non-positive width', async () => {
 		await expect(extractVideoThumb('in.mp4', 'out.jpg', '00:00:00', { width: 0, height: 32 })).rejects.toThrow()
+	})
+})
+
+describe('jimp 2 image helpers', () => {
+	const tinyPng = Buffer.from(
+		'iVBORw0KGgoAAAANSUhEUgAAAAIAAAADAQMAAACDJEzCAAAAA1BMVEX/AAAZ4gk3AAAACklEQVR4AWMAAwAABgABeV6XjwAAAABJRU5ErkJggg==',
+		'base64'
+	)
+
+	it('extractImageThumb returns JPEG bytes and original dimensions', async () => {
+		const result = await extractImageThumb(tinyPng, 4)
+
+		expect(result.original).toEqual({ width: 2, height: 3 })
+		expect(Buffer.isBuffer(result.buffer)).toBe(true)
+		expect(result.buffer.length).toBeGreaterThan(2)
+		expect(result.buffer.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
+	})
+
+	it('generateProfilePicture returns a JPEG buffer', async () => {
+		const result = await generateProfilePicture(tinyPng, { width: 4, height: 4 })
+
+		expect(Buffer.isBuffer(result.img)).toBe(true)
+		expect(result.img.length).toBeGreaterThan(2)
+		expect(result.img.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))
+	})
+})
+
+describe('getAudioWaveform audio-decode compatibility', () => {
+	type DecodedAudioMock = {
+		channelData?: Float32Array[]
+		sampleRate?: number
+		getChannelData?: (channel: number) => Float32Array
+	}
+
+	let decodedAudio: DecodedAudioMock = {}
+	const decodeMock = jest.fn(async () => decodedAudio)
+
+	jest.unstable_mockModule(
+		'audio-decode',
+		() => ({
+			default: decodeMock
+		}),
+		{ virtual: true }
+	)
+
+	beforeEach(() => {
+		decodeMock.mockClear()
+		decodedAudio = {}
+	})
+
+	it('uses getChannelData from AudioBuffer v2', async () => {
+		const channel = Float32Array.from({ length: 256 }, (_, i) => (i % 2 === 0 ? 0.5 : -0.5))
+		const getChannelData = jest.fn(() => channel)
+		decodedAudio = { getChannelData }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'))
+
+		expect(getChannelData).toHaveBeenCalledWith(0)
+		expect(waveform).toBeInstanceOf(Uint8Array)
+		expect(waveform?.length).toBe(64)
+		expect(waveform?.every(v => v === 100)).toBe(true)
+	})
+
+	it('uses channelData from plain object v3', async () => {
+		const channel = new Float32Array(256).fill(0.25)
+		decodedAudio = { channelData: [channel], sampleRate: 48000 }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'))
+
+		expect(waveform).toBeInstanceOf(Uint8Array)
+		expect(waveform?.length).toBe(64)
+		expect(waveform?.every(v => v === 100)).toBe(true)
+	})
+
+	it('logs Boom 400 error and returns undefined when audio has no channel data', async () => {
+		const debug = jest.fn()
+		decodedAudio = { sampleRate: 48000 }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'), { ...createLogger(), debug })
+
+		expect(waveform).toBeUndefined()
+		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Decoded audio has no channel data'))
+	})
+
+	it('logs Boom 400 error and returns undefined when channelData[0] is missing', async () => {
+		const debug = jest.fn()
+		decodedAudio = { channelData: [], sampleRate: 48000 }
+
+		const waveform = await getAudioWaveform(Buffer.from('audio'), { ...createLogger(), debug })
+
+		expect(waveform).toBeUndefined()
+		expect(debug).toHaveBeenCalledWith(expect.stringContaining('Decoded audio has no channel data'))
+	})
+
+	it('passes audio-decode only the audio, when the buffer is a slice of a larger one', async () => {
+		decodedAudio = { channelData: [new Float32Array(128).fill(0.5)], sampleRate: 48000 }
+		const pool = Buffer.concat([Buffer.from('other data'), Buffer.from('RIFF....WAVE')])
+
+		await getAudioWaveform(pool.subarray(10))
+
+		// audio-decode reads the whole ArrayBuffer behind the view it gets
+		const [view] = decodeMock.mock.calls.at(-1) as unknown as [Uint8Array]
+		expect(Buffer.from(view.buffer).toString('latin1')).toBe('RIFF....WAVE')
 	})
 })

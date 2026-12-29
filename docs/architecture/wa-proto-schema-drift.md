@@ -1,5 +1,9 @@
 # WAProto Schema Drift Audit
 
+> **Audit historis.** Dokumen ini merekam audit per 2026-12-04 (`0288579`) dan tidak
+> ditulis ulang. Status terkini ada di bagian paling bawah:
+> [Update 2026-12-25 — status terkini](#update-2026-12-25--status-terkini).
+
 Status: **research only** — tidak ada `src/**`, `WAProto/**`, test, package, workflow, atau dokumentasi lain yang diubah.
 Tanggal audit: 2026-12-04. Branch: `master`. HEAD: `0288579`.
 
@@ -349,3 +353,13 @@ Hasil validasi:
 - Heap 512 MB tidak dijalankan ulang pada 0b; percobaan 0a OOM (exit 129).
 
 Catatan: metadata only; belum dipakai runtime, belum ada send/download, dan belum ada perubahan socket behavior.
+
+## Update 2026-12-25 — status terkini
+
+Bagian ini menambahkan status terbaru tanpa menulis ulang tabel dan evidence audit historis di atas.
+
+- **Proto branch fitur** saat ini: versi `2.3000.1058448691`. Targeted sync sudah dilakukan untuk `audioStickerMessage=134`, metadata `StickerMessage`/`AudioMessage`/`StickerAudio`, dan `requestLocationMessage=136` + nested `RequestLocationMessage`. `pollResultSnapshotMessageV3=114`, `LIDMigrationMappingSyncPayload`, `LIDMigrationMapping`, dan field `mediaKeyDomain` lama tetap dipertahankan.
+- **Generator**: memakai `protobufjs-cli ^2.7.1` + regex `$String`/`$Number` di `fix-imports.js`; `GenerateStatics.sh` sudah cwd-independent dan gagal bila `index.d.ts` kosong.
+- **Master `afab0287`**: PR proto otomatis #7 sempat merge lalu di-revert karena memecahkan `tsc`; master tetap di proto lama dan belum full-sync.
+- **Ditunda**: full proto sync masih ditunda; `pollCreationMessageV6` (#3068) masih diblokir karena fork belum punya field 119 dan `src/Utils/group-history.ts` belum ada.
+- **Live WhatsApp verification**: NOT RUN.

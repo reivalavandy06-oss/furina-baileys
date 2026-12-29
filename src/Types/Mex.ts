@@ -31,7 +31,9 @@ export enum QueryIds {
 	DEMOTE = '6551828931592903',
 	DELETE = '30062808666639665',
 	REACHOUT_TIMELOCK = '23983697327930364',
-	MESSAGE_CAPPING_INFO = '24503548349331633'
+	MESSAGE_CAPPING_INFO = '24503548349331633',
+	CATALOG = '29516483177936279',
+	CATALOG_FETCH_OWN = '9957894520961099'
 }
 export type NewsletterUpdate = {
 	name?: string
@@ -97,9 +99,43 @@ export interface NewsletterMetadata {
 		count: number
 	}[]
 	mute_state?: 'ON' | 'OFF'
+	state?: {
+		type: string
+	}
+	/**
+	 * WhatsApp's raw reply. `name` and `description` arrive as `{ id, text, update_time }` and
+	 * `creation_time` as a string, so read the top-level fields instead.
+	 */
 	thread_metadata?: {
 		creation_time?: number
 		name?: string
 		description?: string
+		handle?: string | null
+		invite?: string
+		picture?: {
+			id: string
+			direct_path: string
+			type: string
+		} | null
+		preview?: {
+			id: string
+			direct_path: string
+			type: string
+		} | null
+		subscribers_count?: string
+		verification?: 'VERIFIED' | 'UNVERIFIED'
+		settings?: {
+			reaction_codes?: {
+				value: string
+			}
+		}
 	}
+	viewer_metadata?: {
+		mute?: 'ON' | 'OFF'
+		role?: NewsletterViewRole
+		settings?: {
+			type: string
+			value: string
+		}[]
+	} | null
 }

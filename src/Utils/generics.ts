@@ -1,5 +1,5 @@
 import { Boom } from '@hapi/boom'
-import { createHash, randomBytes } from 'crypto'
+import { createHash, randomBytes, randomInt } from 'crypto'
 import type Long from 'long'
 import { proto } from '../../WAProto/index.js'
 const baileysVersion = [2, 3000, 1060877666]
@@ -14,6 +14,8 @@ import type {
 import { DisconnectReason } from '../Types'
 import { type BinaryNode, getAllBinaryNodeChildren, jidDecode } from '../WABinary'
 import { sha256 } from './crypto'
+
+const VERSION_FETCH_TIMEOUT_MS = 10_000
 
 export const BufferJSON = {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -33,11 +35,18 @@ export const BufferJSON = {
 
 		if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
 			const keys = Object.keys(value)
-			if (keys.length > 0 && keys.every(k => !isNaN(parseInt(k, 10)))) {
-				const values = Object.values(value)
-				if (values.every(v => typeof v === 'number')) {
-					return Buffer.from(values)
-				}
+			if (
+				keys.length > 0 &&
+				keys.every((k, i) => {
+					if (k !== String(i)) {
+						return false
+					}
+
+					const v = value[k]
+					return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 255
+				})
+			) {
+				return Buffer.from(keys.map(k => value[k]))
 			}
 		}
 
@@ -83,7 +92,8 @@ export const generateParticipantHashV2 = (participants: string[]): string => {
 export const encodeWAMessage = (message: proto.IMessage) => writeRandomPadMax16(proto.Message.encode(message).finish())
 
 export const generateRegistrationId = (): number => {
-	return Uint16Array.from(randomBytes(2))[0]! & 16383
+	// WA Web picks from 1..16380 and never uses 0 (WASignalOther)
+	return randomInt(1, 16381)
 }
 
 export const encodeBigEndian = (e: number, t = 4) => {
@@ -242,7 +252,8 @@ export const fetchLatestBaileysVersion = async (options: RequestInit = {}) => {
 		const response = await fetch(URL, {
 			dispatcher: options.dispatcher,
 			method: 'GET',
-			headers: options.headers
+			headers: options.headers,
+			signal: options.signal ?? AbortSignal.timeout(VERSION_FETCH_TIMEOUT_MS)
 		})
 		if (!response.ok) {
 			throw new Boom(`Failed to fetch latest Baileys version: ${response.statusText}`, { statusCode: response.status })
@@ -291,7 +302,8 @@ export const fetchLatestWaWebVersion = async (options: RequestInit = {}) => {
 		const response = await fetch('https://web.whatsapp.com/sw.js', {
 			...options,
 			method: 'GET',
-			headers
+			headers,
+			signal: options.signal ?? AbortSignal.timeout(VERSION_FETCH_TIMEOUT_MS)
 		})
 
 		if (!response.ok) {

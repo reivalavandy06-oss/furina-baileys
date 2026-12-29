@@ -8,6 +8,213 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## 1.8.0-furina-rc.6 — Backport selektif Baileys 7.3.0
+
+- Security: AES-GCM tag length, TOKEN_MAP prototype lookup, BufferJSON
+  reviver strict keys, dan encryptedStream maxContentLength backport dari
+  upstream 7.0.3–7.2.0; test terkait lulus.
+- Hardening CodeQL: URL gambar product/business wajib HTTPS + hostname
+  WhatsApp valid; parser fence rich message linear, tanpa polynomial
+  regex/infinite loop.
+- Reliability: stanza <status> ditangani dan di-ack via handleMessage
+  (backport 7.0.2 #2958); keep-alive #3146 sudah di-port: ping gagal/timeout
+  menutup koneksi, semua reply termasuk IQ error dianggap hidup, grace 5
+  detik, generation guard; unit test lulus, live WhatsApp NOT RUN.
+- Messaging: P8a `sendProductList` mengirim `<biz><list type="product_list"
+  v="2"/></biz>`; P8b `sendList` memakai `listMessage` `SINGLE_SELECT` + node
+  biz yang sama; `FurinaRow.header` diabaikan di wire; live test 2026-12-25:
+  tombol `Buka menu` + rows `sendList` tampil dan pilihan row terkirim balik.
+  Live test 2026-12-26 (nomor kedua + WA Business): `sendList` tampil normal,
+  `sendProductList` dengan productId asli tampil sebagai kartu jumlah item dan
+  thumbnail baru muncul di bubble bila `productListInfo.headerImage`
+  (`productId` + `jpegThumbnail`) diisi; opsi `headerImage` ditambahkan ke
+  `sendProductList`. Live test 2026-12-28: `sendProductList` dari akun
+  non-business memakai productId katalog bisnis lain (GraphQL read-only)
+  menampilkan kartu produk lengkap; `headerImage` dengan thumbnail placeholder
+  maupun gambar katalog asli keduanya tampil di bubble. `getCatalog` kini
+  membaca katalog via GraphQL HTTP
+  (backport read-only `4f1b4003a8`): katalog sendiri ke Facebook GraphQL dengan
+  token ad-account, katalog bisnis lain ke WhatsApp catalog GraphQL; legacy IQ
+  `w:biz:catalog` tidak lagi dijawab server. `getCollections`/order/writes belum
+  di-backport.
+- Live verification tip `a82239f6` (2026-12-26, nomor kedua via pairing code):
+  DM teks, `requestLocation`, `sendList` `SINGLE_SELECT`, media JPEG, dan teks
+  setelah idle 150 detik PASS. Group create/text/react/revoke PASS; catatan:
+  perangkat harus tetap online setelah kirim agar SKDM/retry terlayani (exit
+  terlalu cepat membuat penerima sementara melihat "menunggu pesan ini").
+  Newsletter #3292 read-only PASS (metadata invite-link/jid, fetch 5 item).
+  NOT RUN: status@broadcast, communities, UI group admin reports, UI presence
+  linked-device, keep-alive failure, retry live paksa, dan thumbnail
+  `sendProductList` dengan gambar katalog asli (unresolved).
+- Live test lanjutan 2026-12-28 (tip `ec224238`, nomor kedua via pairing code):
+  status reaction ❤️ PASS (detail di CHANGELOG 1.8.0-furina-rc.6);
+  `groupAllowAdminReports` enable/disable + `groups.update`/metadata +
+  `groupFetchAdminReports` 0→1 setelah `groupReportMessageToAdmins` =
+  API-level + UI report dari HP PASS (2026-12-28: long-press pesan → "Kirim
+  untuk ditinjau admin" → OKE, pesan abu-abu, fetch 1 entri);
+  `groupFetchAllParticipating`
+  31 grup (`addressingMode=lid`, `allowAdminReports=false`, `suspended=false`)
+  ter-parse; presence: `available` saat connect sempat belum tampil, setelah
+  kirim ulang ~40 detik setelah connect perangkat tertaut tampil `online`
+  (PASS dengan catatan timing); `sendProductList` + `headerImage` (placeholder
+  & gambar katalog asli) PASS; reaction removal PASS (emoji hilang dari viewer
+  list). NOT RUN: `suspended=true`, keep-alive failure, retry live paksa,
+  communities/status@broadcast di luar status reaction.
+- Group admin reports (#3132): API `groupAllowAdminReports`,
+  `groupFetchAdminReports`, `groupReportMessageToAdmins`, metadata
+  `allowAdminReports`, `GroupAdminReport`, notifikasi `allow_admin_reports`/
+  `not_allow_admin_reports` → `groups.update`; unit test lulus, live API-level
+  + UI report dari HP 2026-12-28 PASS.
+- Retry/receipt/event-buffer reliability: retry budget hardening (#3107/#3149/
+  #3084), ack fallback saat receipt gagal (#3143), merge contact update dan
+  antrian chat initial-sync (#3168/#3152); unit test lulus, live WhatsApp NOT RUN.
+- QR/routing: `routingInfo` hanya untuk endpoint default (#3137); timer QR
+  dipasang sebelum emit (#3250); presence dikirim tanpa push name (#3195);
+  unit test lulus; live presence linked-device 2026-12-28 PASS dengan catatan
+  timing (perlu kirim ulang `available` ~40 detik setelah connect agar tampil
+  `online`; penyebab belum dipastikan); skenario tanpa push name belum diuji
+  live.
+- Retry sessions (#3305): canonical LID session id, fallback base-key cache,
+  offline retry key-bundle guard; unit test lulus, live WhatsApp NOT RUN.
+- Communities (#3319): `<linked_groups parent_group_jid>` untuk leave,
+  promote/demote dalam `<admin>` + phoneNumber, accept invite dari `<group>` atau
+  `<membership_approval_request>`, `<group_join>`, metadata `default_sub_group`
+  + participant lid/phoneNumber/username + addressing_mode dari atribut; unit
+  test lulus, live WhatsApp NOT RUN.
+- Newsletter (#3292): metadata dari field top-level reply `XWA2Newsletter`
+  (raw reply tetap disimpan), channel link sebagai invite key, tipe
+  `NewsletterMetadata` diperluas; `newsletterFetchMessages` memisahkan post
+  (`<messages type="jid">` ke `S_WHATSAPP_NET`) dan update (`<message_updates
+  since>` ke channel), mendukung `before`, menolak `since` tanpa cursor atau
+  kedua cursor; unit test lulus; live test 2026-12-26 read-only PASS:
+  `newsletterMetadata` invite-link + jid, `newsletterFetchMessages` 5 item;
+  follow/send NOT RUN.
+- Status/group keys (#3278 + gap #3277): reaction removal `edit="7"`, revoke
+  key status/group mengisi remoteJid + participant ter-normalisasi, delete
+  memakai jid bila remoteJid kosong, react/delete group/status mengisi
+  remoteJid + participant tanpa mutasi caller, SKDM status tanpa mediatype/
+  decrypt-fail; `resolveStatusAddressing` fork tetap dipakai; unit test lulus,
+  live WhatsApp NOT RUN.
+- Status reaction (#3150, upstream `64e06c65d0`): reaksi/like ke
+  `status@broadcast` dikirim pairwise ke poster status + perangkat sendiri
+  (empty `<enc type="skmsg">`, meta `content_type="add_on"`, target PN→LID
+  bila mapping ada), retry memakai addressing status; unit test 6/6 dan full
+  Jest 147 suites / 2032 tests lulus; live test 2026-12-28 PASS: reaction ❤️
+  dari nomor kedua muncul di viewer list status pemilik (sebelum fix ditolak
+  `smax-invalid (479)`); reaction removal live PASS 2026-12-28 (text kosong,
+  emoji hilang dari viewer list); `adb36b9f`
+  (`decrypt-fail: hide` pada retry enc) belum di-port.
+- Receipts/version fetch (#3304/#3266): deteksi LID/hosted-LID dan
+  status@broadcast receipt; timeout AbortSignal 10s untuk fetch versi; unit test
+  lulus, live WhatsApp NOT RUN.
+- Groups (#3320/#3314): batch fetch participating groups truncated (50k
+  peserta), accept invite membership approval, revoke error check, timestamp
+  opsional; group invite `groupType` + `jpegThumbnail` best-effort; unit test
+  lulus, live WhatsApp NOT RUN.
+- Socket/messages kecil (#3310/#3316/#3317/#3272, #3308/#3307/#3303/#3322):
+  server ping reply, WebSocket close grace+terminate, flush event buffer saat
+  end, refresh reachout timelock 463; ptv/media cache reset, document
+  title/thumbnail/pageCount, quoted tanpa key/content. Unit test lulus, live
+  WhatsApp NOT RUN.
+- History sync PDO (#2853): atribut `privacy_sensitive="1"` hanya untuk
+  `HISTORY_SYNC_ON_DEMAND`; unit test lulus, live WhatsApp NOT RUN.
+- Ditunda (fondasi belum ada di fork / butuh live test): placeholder resend
+  guards #3142 + upsert-buffer #3156 (fork masih memakai placeholder resend
+  lama tanpa lock manager/absorbedMessageChanges), dan media readers #3240
+  (modul `audio-duration.ts` belum ada di fork). Jangan dianggap sudah tersedia.
+- Pairing code: lifecycle pairing-code fix (backport `fa33f59699` #3104 +
+  `6b5b9b0d8b` #3016) — reconnect memakai registration node saat pairing pending,
+  guard stage `primary_hello` + ack reference-only, nonce 1 byte, `companion_hello`
+  via RPC + rollback creds bila ditolak. Test 8/8 lulus (4 gagal tanpa fix);
+  live test 2026-12-25 PASS: pairing code tersambung, DM teks, `requestLocation`,
+  `sendList` `SINGLE_SELECT`, dan teks setelah idle 150 detik diterima.
+- Legacy list: `sendButton` satu button `list` dirouting ke `listMessage`
+  `SINGLE_SELECT` + biz `product_list` v2; mixed/header media/`viewOnce` ditolak;
+  `MessageBuilder.addButton({ type: 'list' })` deprecated (warning) → `sendList`;
+  perilaku legacy `single_select` dipertahankan; live WhatsApp NOT RUN.
+- Low-risk backport: `readInt` unsigned 32-bit (#3201), JID encode lossless
+  round-trip (#3206), reporting token parser bounds/varint/nesting (#3208), dan
+  registration id 1..16380 (#3204); export `getReportingTokenContent` additive.
+  Test terkait lulus; live WhatsApp NOT RUN.
+- Retry requester (#3237) + P12: resend hanya ke device peminta (termasuk primary),
+  `participant.count` benar, plain ack retry/ignored-JID, `assertSessions` tanpa
+  force, `forgetGroupSenderKey` per device + fallback reset seluruh group; custom
+  `messageRetryManager`/base-key/session-recreation/`placeholderResendCache`
+  dipertahankan. P12: `patchForRecipients` normalisasi dua bentuk hook, retry pakai
+  hook, own-device DSM/`messageContextInfo`, Boom 400 bila hook tanpa message,
+  SKDM non-pairwise, requester tidak ditambah ke fan-out (retry dienkripsi sekali,
+  fix upstream `9e02804ba5`). Defer `patchInteractiveMessageForDevice` +
+  labels/chat-utils/docs `.mdx`; hosted LID mapping belum diuji live; live
+  WhatsApp NOT RUN.
+- Reliability P14: `shouldIgnoreJid` kini berlaku untuk stanza `message`
+  (bukan hanya `receipt`): own-account `category="peer"` tidak di-drop, own-device
+  1:1/retry dievaluasi ke `recipient` (kecuali Meta AI), retry grup tetap
+  diproses, plain ack ignored-JID tidak berubah (upstream #3145). Offline node
+  processor mereset `isProcessing` di `finally` bila `yieldToEventLoop` reject
+  atau `isWsOpen` throw (upstream #3148). `KeyedMutex.exclusive(task)` menunggu
+  task keyed yang sudah masuk dan menahan yang baru, tanpa mengubah `mutex(key,
+  task)`/`makeMutex` (upstream #3058; tanpa overload unkeyed/warning). Unit test
+  lulus; live WhatsApp NOT RUN.
+- Messaging: `requestLocation` (#3175) didukung lewat `generateWAMessageContent`
+  (branch `hasNonNullishProperty(message, 'requestLocation')` →
+  `requestLocationMessage`), backport upstream `8f3acd03`; proto sync targeted
+  menambahkan `Message.requestLocationMessage` field 136 + nested
+  `RequestLocationMessage` (`contextInfo=1`) pada versi proto tetap
+  `2.3000.1058448691`; bindings diregenerasi dengan `protobufjs-cli ^2.7.1` +
+  regex `fix-imports` CLI 2; unit test lulus, live test 2026-12-25: bubble
+  permintaan lokasi muncul di chat penerima.
+- Group suspension (backport #3194): `GroupMetadata.suspended?` dibaca dari
+  `<suspended/>`; notifikasi `suspended`/`unsuspended` memancarkan `groups.update`
+  tanpa system message; merge `groups.update` di event-buffer memakai update
+  terbaru, actor mengikuti update terbaru, `desc: undefined` dipertahankan.
+  Unit test lulus; live WhatsApp NOT RUN.
+- Media: `getAudioWaveform` menyalin buffer (`new Uint8Array(audioData)`) sebelum
+  `audio-decode` agar Buffer view dari pool tidak membaca byte sebelum audio
+  (#3233); headers dinormalisasi lewat `toHeaderRecord`/`headersForRedirect`
+  sehingga semua bentuk `HeadersInit` diterima dan redirect upload lintas origin
+  tidak membawa kredensial (#3238), `link-preview.ts` custom SSRF/header
+  allowlist dan logika MAC/range custom dipertahankan; ranged download mengembalikan
+  byte exact untuk `startByte` tanpa `endByte` dan chunk IV < 16 byte (#3108).
+  Unit test lulus; live WhatsApp NOT RUN.
+- Ditunda: `requestLocationUpdateMessage` (field 138), full proto sync PR #7
+  (breaking, di-revert di master), `patchInteractiveMessageForDevice`, label
+  fields/chat-utils, dan docs `.mdx` (lihat docs/architecture/wa-proto-schema-drift.md).
+- Batas: base upstream tetap v7.0.0-rc14; ini bukan full-sync 7.3.0.
+  cta_copy/interactive 7.2.0 dan LID/protocol belum di-port; `sendButton` single
+  list sudah dirouting ke `sendList`, dan MessageBuilder `list` deprecated
+  (warning) — legacy `single_select` dipertahankan. Defer
+  `patchInteractiveMessageForDevice`, label fields/chat-utils, dan docs `.mdx`.
+
+## 1.8.0-furina-rc.5 — Security hardening, dependency, dan kompatibilitas
+
+- Security: rantai sertifikat Noise diverifikasi penuh (intermediate dan leaf
+  issuer/signature) dan leaf key diikat ke server static key; `Curve.verify`
+  menolak signature invalid; retry cache hanya berisi pesan yang dikirim device
+  ini; host/directPath media divalidasi, MAC trailer full download diverifikasi,
+  dan error stream diteruskan ke caller; stanza handler diisolasi; link preview
+  memakai fetcher public-only dengan redirect tervalidasi, header credential
+  dibatasi ke origin awal, thumbnail memakai fetcher aman, dan `proxyUrl`
+  ditolak eksplisit; sender key group id divalidasi; libsignal 6.0.1 menutup
+  logging session key material.
+- Dependency: jimp 2 (peer `^1.6.1 || ^2.3.1`), audio-decode 3 (peer
+  `^2.1.3 || ^3.12.0`), better-sqlite3 peer `^13.2.0`, link-preview-js 6, serta
+  p-queue 10, ESLint 10, Prettier 3.10.3, @types/node 22, protobufjs 8,
+  music-metadata 13, dan @hapi/boom 10.
+- Redis: `useRedisAuthState` mengirim options eksplisit `RESP: 2` dan
+  `commandOptions.timeout: 30_000`. Ini mempertahankan perilaku protocol dan
+  tidak mewarisi default redis 6. Client `redis@6.4.0` lulus integration 7/7
+  terhadap Redis server 8.0.2 lokal; peer `redis` diperluas ke
+  `^5.0.0 || ^6.0.0`. Server Redis 6 belum diuji terpisah.
+- MongoDB: driver 7 sudah diuji live di Atlas dengan `mongodb@7.10.1` dan
+  namespace default `fuit` (37 byte); integration suite lulus 7/7, dan peer
+  `mongodb` sudah dinaikkan ke `^6.0.0 || ^7.0.0`.
+- Sound sticker tetap hanya menerima Ogg Opus; MP4/M4A ditolak Boom 400 sebelum
+  upload dan playback MP4/M4A tidak didukung.
+- Test: timeout global Jest 30 detik; timeout test fsync/integration disesuaikan
+  dan fixture conformance auth memakai `os.tmpdir()`.
+- Batas: upstream base tetap `v7.0.0-rc14`; libsignal 7 belum dipakai dan
+  sinkronisasi upstream 7.2.3 belum dilakukan.
+
 ## 1.8.0-furina-rc.4 — StickerAudio dan Sound Sticker Ogg-only
 
 - StickerAudio (experimental): schema `WAProto`, normalisasi receive, dan pengiriman
