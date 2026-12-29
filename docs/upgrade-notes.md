@@ -47,7 +47,7 @@ diubah oleh dokumen ini.
   linked-device, keep-alive failure, retry live paksa, dan thumbnail
   `sendProductList` dengan gambar katalog asli (unresolved).
 - Live test lanjutan 2026-12-28 (tip `ec224238`, nomor kedua via pairing code):
-  status reaction ❤️ PASS (detail di Unreleased CHANGELOG);
+  status reaction ❤️ PASS (detail di CHANGELOG 1.8.0-furina-rc.6);
   `groupAllowAdminReports` enable/disable + `groups.update`/metadata +
   `groupFetchAdminReports` 0→1 setelah `groupReportMessageToAdmins` =
   API-level + UI report dari HP PASS (2026-12-28: long-press pesan → "Kirim

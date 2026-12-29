@@ -1,40 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### Fixed
-- Status reaction (backport upstream #3150 / `64e06c65d0`): reaksi/like ke
-  `status@broadcast` dikirim pairwise langsung ke poster status dan perangkat
-  sendiri (fanout `GROUP_DIRECT`, `<enc type="skmsg">` kosong, meta
-  `content_type="add_on"`) alih-alih sender-key broadcast; target di-resolve
-  PN→LID bila mapping ada, `assertSessions` best-effort, dan
-  `createParticipantNodes` menerima mode `optional`. Live test 2026-12-28
-  (nomor kedua, pairing code): reaction ❤️ ke status pemilik nomor utama tampil
-  di viewer list; sebelum fix server menolak `smax-invalid (479)`. Reaction
-  removal (text kosong) live PASS 2026-12-28: emoji reaksi hilang dari viewer
-  list. `adb36b9f` (`decrypt-fail: hide` pada retry enc) belum di-port.
-
-### Verification
-- Live test 2026-12-28 pada tip `ec224238` (nomor kedua via pairing code):
-  status reaction ❤️ PASS (lihat Fixed), reaction removal PASS (emoji hilang
-  dari viewer list). `groupAllowAdminReports(true/false)` memancarkan
-  `groups.update` + metadata dan `groupFetchAdminReports` berubah 0 → 1
-  setelah `groupReportMessageToAdmins` (API-level PASS); UI report dari HP
-  PASS 2026-12-28 (long-press pesan → "Kirim untuk ditinjau admin" → OKE,
-  pesan tampil abu-abu, `groupFetchAdminReports` mengembalikan 1 entri).
-  `groupFetchAllParticipating`
-  membaca 31 grup dengan `addressingMode=lid`, `allowAdminReports=false`, dan
-  `suspended=false` (skenario `suspended=true` NOT RUN). Presence: `available`
-  yang dikirim saat connect sempat belum terlihat di header chat; setelah kirim
-  ulang `sendPresenceUpdate('available')` ~40 detik setelah connect, perangkat
-  tertaut tampil `online` (PASS dengan catatan timing; penyebab belum
-  dipastikan). `sendProductList` dari akun non-business dengan productId dari
-  katalog bisnis lain (GraphQL read-only) menampilkan kartu produk lengkap;
-  `headerImage` dengan thumbnail placeholder maupun gambar katalog asli
-  keduanya tampil di bubble. NOT RUN: keep-alive failure, retry live paksa,
-  `suspended=true`, communities/status@broadcast di luar status reaction.
-
-## 1.8.0-furina-rc.6 - 2026-12-27
+## 1.8.0-furina-rc.6 - 2026-12-29
 
 ### Added
 - Product list thumbnail (live test 2026-12-26): `sendProductList` menerima
@@ -267,6 +233,17 @@
   16 byte menunggu IV lengkap sebelum decipher. Logika MAC/range custom lain
   tidak berubah. Unit test 6 kasus range/pieceSize lulus; live WhatsApp NOT RUN.
 
+- Status reaction (backport upstream #3150 / `64e06c65d0`): reaksi/like ke
+  `status@broadcast` dikirim pairwise langsung ke poster status dan perangkat
+  sendiri (fanout `GROUP_DIRECT`, `<enc type="skmsg">` kosong, meta
+  `content_type="add_on"`) alih-alih sender-key broadcast; target di-resolve
+  PN→LID bila mapping ada, `assertSessions` best-effort, dan
+  `createParticipantNodes` menerima mode `optional`. Live test 2026-12-28
+  (nomor kedua, pairing code): reaction ❤️ ke status pemilik nomor utama tampil
+  di viewer list; sebelum fix server menolak `smax-invalid (479)`. Reaction
+  removal (text kosong) live PASS 2026-12-28: emoji reaksi hilang dari viewer
+  list. `adb36b9f` (`decrypt-fail: hide` pada retry enc) belum di-port.
+
 ### Changed
 - buildButtonNodes() jalur umum selalu memakai interactive native_flow
   v9 mixed untuk semua flow standar, selaras Baileys 7.3.0; jalur v2
@@ -314,7 +291,26 @@
   linked-device, keep-alive failure, retry live paksa, serta thumbnail
   `sendProductList` dengan gambar katalog asli (masih unresolved). Follow-up
   live test 2026-12-28 (tip `ec224238`) menutup sebagian item; lihat bagian
-  Verification di Unreleased.
+  Verification di 1.8.0-furina-rc.6.
+
+- Live test 2026-12-28 pada tip `ec224238` (nomor kedua via pairing code):
+  status reaction ❤️ PASS (lihat Fixed), reaction removal PASS (emoji hilang
+  dari viewer list). `groupAllowAdminReports(true/false)` memancarkan
+  `groups.update` + metadata dan `groupFetchAdminReports` berubah 0 → 1
+  setelah `groupReportMessageToAdmins` (API-level PASS); UI report dari HP
+  PASS 2026-12-28 (long-press pesan → "Kirim untuk ditinjau admin" → OKE,
+  pesan tampil abu-abu, `groupFetchAdminReports` mengembalikan 1 entri).
+  `groupFetchAllParticipating`
+  membaca 31 grup dengan `addressingMode=lid`, `allowAdminReports=false`, dan
+  `suspended=false` (skenario `suspended=true` NOT RUN). Presence: `available`
+  yang dikirim saat connect sempat belum terlihat di header chat; setelah kirim
+  ulang `sendPresenceUpdate('available')` ~40 detik setelah connect, perangkat
+  tertaut tampil `online` (PASS dengan catatan timing; penyebab belum
+  dipastikan). `sendProductList` dari akun non-business dengan productId dari
+  katalog bisnis lain (GraphQL read-only) menampilkan kartu produk lengkap;
+  `headerImage` dengan thumbnail placeholder maupun gambar katalog asli
+  keduanya tampil di bubble. NOT RUN: keep-alive failure, retry live paksa,
+  `suspended=true`, communities/status@broadcast di luar status reaction.
 
 ## 1.8.0-furina-rc.5 - 2026-12-18
 
