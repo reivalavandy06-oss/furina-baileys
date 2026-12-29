@@ -8,6 +8,18 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## 1.8.0-furina-rc.7 — Sinkronisasi proto/version + hardening workflow
+
+- WAProto dan versi WhatsApp Web naik ke `2.3000.1060924617`; field proto kustom
+  fork dipertahankan oleh penjaga fail-closed di workflow Update WAProto.
+- Konstanta runtime di `src/Defaults/index.ts` dan `src/Utils/generics.ts`
+  disinkronkan ke `2.3000.1060924617` agar tidak drift dari
+  `src/Defaults/baileys-version.json` dan proto.
+- Workflow Update WAProto dan Update WhatsApp Version kini membuat draft PR,
+  menjalankan gate sebelum PR, dan tidak force-delete branch update; detail di
+  CHANGELOG 1.8.0-furina-rc.7.
+- Tidak ada perubahan API publik yang disengaja pada rilis ini.
+
 ## 1.8.0-furina-rc.6 — Backport selektif Baileys 7.3.0
 
 - Security: AES-GCM tag length, TOKEN_MAP prototype lookup, BufferJSON

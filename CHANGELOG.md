@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.8.0-furina-rc.7 - 2026-12-29
+
+### Changed
+- WAProto dan versi WhatsApp Web diselaraskan ke `2.3000.1060924617`
+  (regenerate proto dari upstream; field kustom fork tetap dijaga oleh
+  `scripts/preserve-fork-proto-fields.mjs`: MediaKeyDomain, LIDMigrationMapping*,
+  StickerAudio, RequestLocationMessage, pollResultSnapshotMessageV3, alias
+  REASONING_MODE, serta field audio sticker).
+- `src/Defaults/index.ts` dan `src/Utils/generics.ts` disinkronkan ke
+  `2.3000.1060924617` agar sama dengan `src/Defaults/baileys-version.json`
+  dan proto yang dipakai.
+
+### CI
+- Workflow `Update WAProto` diperketat: penjaga fail-closed
+  `scripts/preserve-fork-proto-fields.mjs`, gate tsc ESM/CJS + build + test
+  WAProto sebelum PR, PR dibuat sebagai draft (`peter-evans/create-pull-request`
+  v8.1.4), dan Node 22 dipakai di workflow terjadwal.
+- Workflow `Update WhatsApp Version` diperketat: PR draft, tidak lagi
+  force-delete branch `update-version/stable`, dan gate tsc/build dijalankan
+  sebelum PR.
+- Rekonsiliasi `master` ↔ `feat/waproto-sticker-audio-schema` setelah rilis
+  rc.6; tidak ada perubahan API publik.
+
 ## 1.8.0-furina-rc.6 - 2026-12-29
 
 ### Added
