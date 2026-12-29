@@ -53,6 +53,12 @@ jobs:
           WA_NUMBERS=$(echo $WA_VERSION | sed "s/\./, /g")
           echo -e "{\n\t\"version\": [$WA_NUMBERS]\n}" > src/Defaults/baileys-version.json
 
+      - name: Sync runtime version constants
+        run: node scripts/sync-runtime-version.mjs
+
+      - name: Check version consistency
+        run: node scripts/check-version-sync.mjs
+
       - name: Type-check generated proto
         run: |
           ./node_modules/.bin/tsc --noEmit
@@ -79,3 +85,5 @@ jobs:
           add-paths: |
             WAProto/*
             src/Defaults/baileys-version.json
+            src/Defaults/index.ts
+            src/Utils/generics.ts
