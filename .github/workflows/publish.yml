@@ -4,6 +4,15 @@ name: Publish to npm
 # Credential diambil dari GitHub Actions identity token, bukan secret.
 on:
   workflow_dispatch:
+    inputs:
+      npm_tag:
+        description: 'npm dist-tag (next untuk prerelease, latest hanya untuk stable)'
+        required: true
+        default: next
+        type: choice
+        options:
+          - next
+          - latest
 
 permissions:
   contents: read
@@ -35,4 +44,4 @@ jobs:
         run: node .yarn/releases/yarn-4.18.1.cjs run build
 
       - name: Publish
-        run: npm publish --access public
+        run: npm publish --access public --tag "${{ inputs.npm_tag }}"

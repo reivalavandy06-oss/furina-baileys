@@ -14,6 +14,7 @@ export interface FurinaOrderItem { id: string; name: string; amount: number; qua
 
 export type FurinaButton =
 	| { type: 'reply'; id: string; text: string }
+	/** @deprecated Gunakan `sendList()` (listMessage SINGLE_SELECT) — varian ini memakai native_flow single_select yang disembunyikan di iPhone. */
 	| { type: 'list'; title: string; sections: FurinaSection[] }
 	| { type: 'url'; text: string; url: string; webview?: boolean }
 	| { type: 'call'; text: string; phone: string }
@@ -41,7 +42,8 @@ export interface FurinaButtonOptions {
 export interface FurinaTemplateOptions { header?: string; body: string; footer?: string; buttons: { id: string; text: string }[] }
 export interface FurinaBottomSheet { buttonsLimit: number; listTitle: string; buttonTitle: string; dividers?: number[] }
 export interface FurinaLimitedTimeOffer { text: string; url?: string; copyCode?: string; expiresAtMs: number }
-export interface FurinaProductListOptions { title: string; text?: string; buttonText?: string; footer?: string; businessOwnerJid?: string; sections: { title: string; productIds: string[] }[] }
+export interface FurinaProductListHeaderImage { productId?: string; jpegThumbnail?: Buffer | Uint8Array }
+export interface FurinaProductListOptions { title: string; text?: string; buttonText?: string; footer?: string; businessOwnerJid?: string; headerImage?: FurinaProductListHeaderImage; sections: { title: string; productIds: string[] }[] }
 export interface FurinaListOptions { title?: string; description?: string; buttonText: string; footer?: string; sections: FurinaSection[] }
 
 export interface FurinaButtonResponse {

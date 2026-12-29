@@ -588,6 +588,33 @@ export const isSafeUrl = (url: string): boolean => {
 	}
 }
 
+/**
+ * Parses a fenced code block opener without regex backtracking: at least three
+ * backticks or tildes, then an optional language token made of `[\w+#.-]`
+ * (surrounding whitespace ignored). Returns null for anything else.
+ */
+function parseFenceStart(line: string): { token: string; language: string } | null {
+	const marker = line[0]
+	if (marker !== '`' && marker !== '~') {
+		return null
+	}
+
+	let runLength = 0
+	while (runLength < line.length && line[runLength] === marker) {
+		runLength++
+	}
+	if (runLength < 3) {
+		return null
+	}
+
+	const rest = line.slice(runLength).trim()
+	if (rest.length > 0 && !/^[\w+#.-]+$/.test(rest)) {
+		return null
+	}
+
+	return { token: marker.repeat(3), language: rest || 'text' }
+}
+
 export class RichMessageBuilder {
 	protected blocks: RichContentBlock[] = []
 	protected suggestions: string[] = []
@@ -923,10 +950,9 @@ export class RichMessageBuilder {
 			const line = lines[i] ?? ''
 			const trimmed = line.trim()
 
-			const fence = /^(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/.exec(trimmed)
+			const fence = parseFenceStart(trimmed)
 			if (fence) {
-				const token = (fence[1] ?? '```').slice(0, 3)
-				const language = fence[2] || 'text'
+				const { token, language } = fence
 				const body: string[] = []
 				i++
 				while (i < lines.length) {
@@ -997,7 +1023,7 @@ export class RichMessageBuilder {
 			while (i < lines.length) {
 				const current = (lines[i] ?? '').trim()
 				if (current === '') break
-				if (/^(`{3,}|~{3,})/.test(current)) break
+				if (parseFenceStart(current)) break
 				if (current.startsWith('|') && current.endsWith('|')) break
 				if (/^(\s*)([-*+]|\d+[.)])\s+/.test(lines[i] ?? '')) break
 				if (/^#{1,6}\s+/.test(current)) break
@@ -1899,10 +1925,9 @@ export function parseRichMarkdown(markdown: string): ORich {
 			continue
 		}
 
-		const fence = /^(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/.exec(trimmed)
+		const fence = parseFenceStart(trimmed)
 		if (fence) {
-			const token = (fence[1] ?? '```').slice(0, 3)
-			const language = fence[2] || 'text'
+			const { token, language } = fence
 			const body: string[] = []
 			i++
 			while (i < lines.length) {
@@ -1961,7 +1986,7 @@ export function parseRichMarkdown(markdown: string): ORich {
 		while (i < lines.length) {
 			const current = (lines[i] ?? '').trim()
 			if (current === '') break
-			if (/^(`{3,}|~{3,})/.test(current)) break
+			if (parseFenceStart(current)) break
 			if (current.startsWith('|') && current.endsWith('|')) break
 			if (/^(\s*)([-*+]|\d+[.)])\s+/.test(lines[i] ?? '')) break
 			if (/^#{1,6}\s+/.test(current)) break

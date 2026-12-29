@@ -1,6 +1,7 @@
 // buttons.ts — senders + re-export API publik
 import { proto } from '../../../WAProto/index.js'
 import type { WAMessage, MessageRelayOptions } from '../../Types'
+import type { BinaryNode } from '../../WABinary'
 import { assert, assertUniqueIds, J, FURINA_BUTTON_RULES } from './types'
 import type { FurinaSocket, FurinaButton, FurinaButtonOptions, FurinaTemplateOptions, FurinaListOptions, FurinaProductListOptions } from './types'
 import { toNativeButton, buildButtonNodes, buildHeader } from './button-builders'
@@ -12,6 +13,31 @@ export async function sendButton(
 	extra: MessageRelayOptions = {}
 ): Promise<WAMessage> {
 	assert(opts.buttons.length >= 1, 'minimal 1 button')
+
+	const [onlyButton] = opts.buttons
+	if (opts.buttons.length === 1 && onlyButton?.type === 'list') {
+		assert(
+			!opts.viewOnce && !opts.header?.image && !opts.header?.video,
+			'list tidak mendukung header media atau viewOnce; pakai header teks saja'
+		)
+		return sendList(
+			sock,
+			jid,
+			{
+				title: opts.header?.title,
+				description: opts.text,
+				buttonText: onlyButton.title,
+				footer: opts.footer,
+				sections: onlyButton.sections
+			},
+			extra
+		)
+	}
+
+	assert(
+		!opts.buttons.some(b => b.type === 'list'),
+		'button list tidak bisa dicampur dengan button lain; gunakan sendList'
+	)
 	assert(opts.buttons.length <= FURINA_BUTTON_RULES.buttonsMax, `maksimal ${FURINA_BUTTON_RULES.buttonsMax} button per pesan`)
 	assertUniqueIds(
 		opts.buttons
@@ -50,6 +76,7 @@ export async function sendButton(
 		body: { text: opts.text },
 		nativeFlowMessage: {
                         buttons,
+			messageVersion: 1,
                         ...(Object.keys(params).length ? { messageParamsJson: J(params) } : {}),
                 },
 	}
@@ -91,26 +118,53 @@ export function sendTemplate(
 	)
 }
 
-export function sendList(
+export async function sendList(
 	sock: FurinaSocket,
 	jid: string,
 	opts: FurinaListOptions,
 	extra: MessageRelayOptions = {}
 ): Promise<WAMessage> {
-	return sendButton(
-		sock,
+	const rows = opts.sections.flatMap(section => section.rows)
+	assert(opts.sections.length > 0 && rows.length > 0, 'list butuh minimal 1 section & 1 row')
+	assert(rows.length <= FURINA_BUTTON_RULES.listRowsMax, `list maksimal ${FURINA_BUTTON_RULES.listRowsMax} row total`)
+	assertUniqueIds(rows.map(row => row.id), 'list')
+
+	return sock.relayMessage(
 		jid,
 		{
-			text: opts.description ?? opts.title ?? ' ',
-			footer: opts.footer,
-			buttons: [{ type: 'list', title: opts.buttonText, sections: opts.sections }],
+			listMessage: {
+				listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
+				title: opts.title,
+				description: opts.description ?? '',
+				buttonText: opts.buttonText,
+				footerText: opts.footer ?? '',
+				sections: opts.sections.map(section => ({
+					title: section.title,
+					rows: section.rows.map(row => ({
+						rowId: row.id,
+						title: row.title,
+						description: row.description ?? ''
+					}))
+				}))
+			}
 		},
-		extra
+		{
+			...extra,
+			additionalNodes: [buildListBizNode(), ...(extra.additionalNodes ?? [])]
+		}
 	)
 }
 
 // ── Parser respons (dipanggil di messages.upsert) ──
 
+
+// Receivers drop a listMessage without the biz wrapper; upstream 7.3.0 sends this
+// node for every list type, including PRODUCT_LIST.
+const buildListBizNode = (): BinaryNode => ({
+	tag: 'biz',
+	attrs: {},
+	content: [{ tag: 'list', attrs: { type: 'product_list', v: '2' } }]
+})
 
 export async function sendProductList(
         sock: FurinaSocket,
@@ -119,6 +173,14 @@ export async function sendProductList(
         extra: MessageRelayOptions = {}
 ): Promise<WAMessage> {
         assert(opts.sections.length > 0, 'product-list butuh minimal 1 section')
+        // Receiver hanya menampilkan thumbnail produk di bubble kalau ProductListInfo.headerImage
+        // diisi (productId + jpegThumbnail); tanpa itu cuma muncul jumlah item.
+        const headerImage = opts.headerImage
+                ? {
+                        productId: opts.headerImage.productId ?? opts.sections[0]?.productIds?.[0],
+                        jpegThumbnail: opts.headerImage.jpegThumbnail ? new Uint8Array(opts.headerImage.jpegThumbnail) : undefined,
+                }
+                : undefined
         return sock.relayMessage(
                 jid,
                 {
@@ -130,11 +192,15 @@ export async function sendProductList(
                                 footerText: opts.footer ?? '',
                                 productListInfo: {
                                         businessOwnerJid: opts.businessOwnerJid ?? undefined,
+                                        ...(headerImage ? { headerImage } : {}),
                                         productSections: opts.sections.map((sec) => ({ title: sec.title, products: sec.productIds.map((productId) => ({ productId })) })),
                                 },
                         },
                 },
-                extra
+                {
+                        ...extra,
+                        additionalNodes: [buildListBizNode(), ...(extra.additionalNodes ?? [])],
+                }
         )
 }
 

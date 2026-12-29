@@ -29,6 +29,59 @@ export const parseCatalogNode = (node: BinaryNode) => {
 	}
 }
 
+/** A product as the catalog GraphQL queries return it (WAWebBizParseProductGraphql) */
+export type GraphQLCatalogProduct = {
+	id: string
+	retailer_id?: string | null
+	is_hidden?: boolean | string | null
+	name?: string | null
+	description?: string | null
+	url?: string | null
+	currency?: string | null
+	price?: string | number | null
+	status_info?: { status?: string | null; can_appeal?: boolean | string | null } | null
+	media?: { images?: { original_image_url?: string | null; request_image_url?: string | null }[] | null } | null
+}
+
+/** Response of WAWebQueryCatalogQuery (`xwa_product_catalog_get_product_catalog`) */
+export type GraphQLCatalogResponse = {
+	product_catalog?: {
+		products?: GraphQLCatalogProduct[] | null
+		paging?: { before?: string | null; after?: string | null } | null
+	} | null
+} | null
+
+const isTrueCatalogFlag = (value: boolean | string | null | undefined) =>
+	value === true || value === 'true' || value === 'TRUE' || value === 'ISHIDDEN_TRUE'
+
+export const parseProductGraphQL = (product: GraphQLCatalogProduct): Product => {
+	const image = product.media?.images?.[0]
+	return {
+		id: product.id,
+		imageUrls: {
+			requested: image?.request_image_url ?? '',
+			original: image?.original_image_url ?? ''
+		},
+		reviewStatus: { whatsapp: product.status_info?.status ?? '' },
+		availability: 'in stock',
+		name: product.name ?? '',
+		retailerId: product.retailer_id ?? undefined,
+		url: product.url ?? undefined,
+		description: product.description ?? '',
+		price: Number(product.price ?? 0),
+		currency: product.currency ?? '',
+		isHidden: isTrueCatalogFlag(product.is_hidden)
+	}
+}
+
+export const parseCatalogGraphQL = (response: GraphQLCatalogResponse) => {
+	const catalog = response?.product_catalog
+	return {
+		products: (catalog?.products ?? []).map(parseProductGraphQL),
+		nextPageCursor: catalog?.paging?.after || undefined
+	}
+}
+
 export const parseCollectionsNode = (node: BinaryNode) => {
 	const collectionsNode = getBinaryNodeChild(node, 'collections')
 	const collections = getBinaryNodeChildren(collectionsNode, 'collection').map<CatalogCollection>(collectionNode => {
@@ -226,6 +279,25 @@ export async function uploadingNecessaryImagesOfProduct<T extends ProductUpdate 
 }
 
 /**
+ * True only for HTTPS URLs hosted on whatsapp.net or one of its subdomains.
+ * A plain substring check would accept spoofed hosts such as
+ * `https://evil.com/x.whatsapp.net` and skip the upload.
+ */
+export const isWhatsAppHostedUrl = (url: string): boolean => {
+	try {
+		const parsed = new URL(url)
+		if (parsed.protocol !== 'https:') {
+			return false
+		}
+
+		const host = parsed.hostname.toLowerCase()
+		return host === 'whatsapp.net' || host.endsWith('.whatsapp.net')
+	} catch {
+		return false
+	}
+}
+
+/**
  * Uploads images not already uploaded to WA's servers
  */
 export const uploadingNecessaryImages = async (
@@ -237,7 +309,7 @@ export const uploadingNecessaryImages = async (
 		images.map<Promise<{ url: string }>>(async img => {
 			if ('url' in img) {
 				const url = img.url.toString()
-				if (url.includes('.whatsapp.net')) {
+				if (isWhatsAppHostedUrl(url)) {
 					return { url }
 				}
 			}

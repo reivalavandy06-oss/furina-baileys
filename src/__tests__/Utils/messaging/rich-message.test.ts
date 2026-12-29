@@ -1772,6 +1772,27 @@ describe('Phase 7: markdown DSL parser', () => {
 		expect(msg.richResponseMessage?.submessages?.[0]?.messageText).toBe('bold italic code u i')
 	})
 
+	it('rejects a fence line with long whitespace and invalid suffix without backtracking', () => {
+		const start = performance.now()
+		const msg = parseRichMarkdown('```' + ' '.repeat(30000) + '!').build()
+
+		expect(performance.now() - start).toBeLessThan(500)
+		const subs = msg.richResponseMessage?.submessages ?? []
+		expect(subs.some(sub => sub.messageType === proto.AIRichResponseSubMessageType.AI_RICH_RESPONSE_CODE)).toBe(
+			false
+		)
+	})
+
+	it('still parses valid fenced code blocks with and without language', () => {
+		const msg = parseRichMarkdown(['```ts', 'const a = 1', '```', '', '~~~', 'plain', '~~~'].join('\n')).build()
+		const subs = msg.richResponseMessage?.submessages ?? []
+
+		expect(subs.map(sub => sub.messageType)).toEqual([
+			proto.AIRichResponseSubMessageType.AI_RICH_RESPONSE_CODE,
+			proto.AIRichResponseSubMessageType.AI_RICH_RESPONSE_CODE
+		])
+	})
+
 	it('handles :::suggest directives', () => {
 		const builder = parseRichMarkdown(':::suggest\n- Tell me more\n- Another\n:::')
 		expect(builder.build().messageContextInfo?.botMetadata?.suggestedPromptMetadata?.suggestedPrompts).toEqual([
