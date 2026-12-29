@@ -113,7 +113,9 @@ const setup = async (config: Partial<SocketConfig> = {}) => {
 
 	const openAndWaitForFirstPing = async (pingCount: { value: number }) => {
 		ws.emit('open')
-		for (let i = 0; i < 30 && pingCount.value === 0; i++) {
+		for (let i = 0; i < 60 && pingCount.value === 0; i++) {
+			// let real promise/microtask work (handshake frames) settle before advancing fake timers
+			await new Promise(resolve => setImmediate(resolve))
 			await jest.advanceTimersByTimeAsync(1000)
 			await flush(2)
 		}
