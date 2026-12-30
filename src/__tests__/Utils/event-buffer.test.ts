@@ -181,6 +181,30 @@ describe('event-buffer', () => {
 
 			expect(history[0]!.chats[0]!.pinned).toBeUndefined()
 		})
+
+		it('bounds queued updates and drops the oldest chat when the cap is exceeded', async () => {
+			const { ev, history } = collect()
+			ev.buffer()
+			const total = 10005
+			for (let i = 0; i < total; i++) {
+				ev.emit('chats.update', [waitForChat({ id: `chat-${i}@s.whatsapp.net`, pinned: i + 1 })])
+			}
+
+			const oldestId = 'chat-0@s.whatsapp.net'
+			const newestId = `chat-${total - 1}@s.whatsapp.net`
+			ev.emit('messaging-history.set', {
+				chats: [{ id: oldestId }, { id: newestId }],
+				contacts: [],
+				messages: [],
+				syncType: 3
+			})
+			ev.flush()
+			await new Promise(resolve => setTimeout(resolve, 10))
+
+			expect(history[0]!.chats[0]).toMatchObject({ id: oldestId })
+			expect(history[0]!.chats[0]!.pinned).toBeUndefined()
+			expect(history[0]!.chats[1]).toMatchObject({ id: newestId, pinned: total })
+		})
 	})
 
 	describe('messaging-history.set pastParticipants buffering', () => {
