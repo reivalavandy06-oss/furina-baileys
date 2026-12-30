@@ -1,4 +1,5 @@
 import { LRUCacheStore } from '../Utils/cache-store'
+import { LRUCache } from 'lru-cache'
 import { Boom } from '@hapi/boom'
 import { proto } from '../../WAProto/index.js'
 import { DEFAULT_CACHE_TTLS, WA_DEFAULT_EPHEMERAL } from '../Defaults'
@@ -120,7 +121,7 @@ export const resolveStatusAddressing = (params: {
 	return { addressingMode, senderIdentity, recipients }
 }
 
-export const makeMessagesSocket = (config: SocketConfig) => {
+export const makeMessagesSocket = (config: SocketConfig, sentMessageRecipients?: LRUCache<string, Set<string>>) => {
 	const {
 		logger,
 		linkPreviewImageThumbnailWidth,
@@ -147,6 +148,8 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 	} = sock
 
 	const getLIDForPN = signalRepository.lidMapping.getLIDForPN.bind(signalRepository.lidMapping)
+
+	const lastRecipients = new LRUCache<string, Set<string>>({ max: 256 })
 
 	/**
 	 * Set of tctoken storage JIDs with a fire-and-forget `issuePrivacyTokens` IQ in flight.
@@ -773,6 +776,14 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		}
 
 		const extraAttrs: BinaryNodeAttributes = {}
+		let recipientUsersForRetry: Set<string> | undefined
+		const addRetryRecipient = (recipientJid: string | undefined | null) => {
+			if (!recipientJid) return
+			const normalized = jidNormalizedUser(recipientJid)
+			if (!normalized) return
+			recipientUsersForRetry ??= new Set()
+			recipientUsersForRetry.add(normalized)
+		}
 
 		if (participant) {
 			if (!isGroup && !isStatus) {
@@ -857,6 +868,9 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					})
 				)
 				const targetUsers = [...new Set([...resolvedTargets, meForStatus])]
+				recipientUsersForRetry = new Set()
+				for (const target of rawTargets) addRetryRecipient(target)
+				for (const target of targetUsers) addRetryRecipient(target)
 				const statusDevices = await getUSyncDevices(targetUsers, !!useUserDevicesCache, false)
 				const statusMeRecipients: string[] = []
 				const statusOtherRecipients: string[] = []
@@ -924,6 +938,20 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 				const participantsList = groupData ? groupData.participants.map(p => p.id) : []
 
+				if (isGroup && groupData?.participants?.length) {
+					recipientUsersForRetry = new Set()
+					for (const p of groupData.participants) {
+						addRetryRecipient(p.id)
+						addRetryRecipient(p.lid)
+						addRetryRecipient(p.phoneNumber)
+					}
+				} else if (isStatus) {
+					recipientUsersForRetry = new Set()
+					if (statusJidList) {
+						for (const statusTarget of statusJidList) addRetryRecipient(statusTarget)
+					}
+				}
+
 				if (groupData?.ephemeralDuration && groupData.ephemeralDuration > 0) {
 					additionalAttributes = {
 						...additionalAttributes,
@@ -963,6 +991,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				for (const device of additionalDevices) {
 					if ((device.device ?? 0) !== senderDevice || !isOwnDevice(device.jid)) {
 						devices.push(device)
+						if (recipientUsersForRetry) addRetryRecipient(device.jid)
 					}
 				}
 
@@ -1430,6 +1459,19 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 			if (messageRetryManager && !participant) {
 				messageRetryManager.addRecentMessage(destinationJid, msgId, message)
 			}
+
+			if (sentMessageRecipients && !participant && recipientUsersForRetry) {
+				const users = recipientUsersForRetry
+				const last = lastRecipients.get(destinationJid)
+				const isSame = last?.size === users.size && [...users].every(user => last.has(user))
+				const shared = isSame ? last : users
+				lastRecipients.set(destinationJid, shared)
+				sentMessageRecipients.set(`${destinationJid}\u0000${msgId}`, shared)
+			}
+
+			if (revokedKey?.id) {
+				sentMessageRecipients?.delete(`${destinationJid}\u0000${revokedKey.id}`)
+			}
 		}, meId)
 
 		return msgId
@@ -1539,6 +1581,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		}
 
 		mediaConn = undefined
+		sentMessageRecipients?.clear()
 		if (messageRetryManager) {
 			messageRetryManager.clear()
 		}
