@@ -101,6 +101,15 @@ const setup = (
 		markOnlineOnConnect: false,
 		maxMsgRetryCount,
 		shouldIgnoreJid,
+		cachedGroupMetadata: async () =>
+			({
+				id: GROUP,
+				addressingMode: 'lid',
+				participants: [
+					{ id: '222222222222222@lid', lid: '222222222222222@lid', phoneNumber: '5522222222222@s.whatsapp.net' },
+					{ id: '333333333333333@lid' }
+				]
+			}) as never,
 		getMessage: async () => ({ conversation: 'hello' }),
 		...(patch ? { patchMessageBeforeSending: patch } : {}),
 		auth: { creds, keys } as any,

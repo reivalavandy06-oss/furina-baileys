@@ -12,6 +12,7 @@ import {
 	STATUS_EXPIRY_SECONDS
 } from '../Defaults'
 import type {
+	GroupMetadata,
 	GroupParticipant,
 	MessageReceiptType,
 	MessageRelayOptions,
@@ -48,6 +49,7 @@ import {
 	MISSING_KEYS_ERROR_TEXT,
 	NACK_REASONS,
 	NO_MESSAGE_FOUND_ERROR_TEXT,
+	normalizeMessageContent,
 	RetryReason,
 	SERVER_ERROR_CODES,
 	toNumber,
@@ -183,7 +185,9 @@ export const buildRetryReceipt = (params: RetryReceiptParams): BinaryNode => {
 export const makeMessagesRecvSocket = (config: SocketConfig) => {
 	const { logger, retryRequestDelayMs, maxMsgRetryCount, getMessage, shouldIgnoreJid, enableAutoSessionRecreation } =
 		config
-	const sock = makeMessagesSocket(config)
+	/** Normalized recipient user JIDs per sent group/status/reaction message, used to authorize retry receipts. */
+	const sentMessageRecipients = new LRUCache<string, Set<string>>({ max: 1024 })
+	const sock = makeMessagesSocket(config, sentMessageRecipients)
 	const {
 		userDevicesCache,
 		devicesMutex,
@@ -201,6 +205,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		assertSessions,
 		sendNode,
 		relayMessage,
+		groupMetadata,
 		forgetGroupSenderKey,
 		sendReceipt,
 		uploadPreKeys,
@@ -213,6 +218,89 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 	} = sock
 
 	const getLIDForPN = signalRepository.lidMapping.getLIDForPN.bind(signalRepository.lidMapping)
+
+	const isLidJid = (jid: string) => !!isLidUser(jid) || !!isHostedLidUser(jid)
+
+	const isOwnRetryAccount = (jid: string) => {
+		const { id: meId, lid: meLid } = authState.creds.me!
+		return isLidJid(jid) ? !!meLid && areJidsSameUser(jid, meLid) : areJidsSameUser(jid, meId)
+	}
+
+	/** Normalized requester user JID plus its local LID/PN alternate. */
+	const getRetryRequesterCandidates = async (requester: string): Promise<string[]> => {
+		const user = jidNormalizedUser(requester)
+		const candidates = [user]
+		try {
+			const alternate = isLidJid(user)
+				? await signalRepository.lidMapping.getPNForLID(user)
+				: await signalRepository.lidMapping.getLIDForPN(user)
+			if (alternate) {
+				candidates.push(jidNormalizedUser(alternate))
+			}
+		} catch (err) {
+			logger.warn({ err, requester }, 'failed to resolve alternate addressing for retry requester')
+		}
+
+		return candidates
+	}
+
+	/**
+	 * Verifies that `requester` was an intended recipient before resending a group, status, or reaction
+	 * message.
+	 */
+	const isAllowedRetryRequester = async (
+		remoteJid: string,
+		id: string,
+		msg: proto.IMessage,
+		requester: string
+	): Promise<boolean> => {
+		if (isOwnRetryAccount(requester)) {
+			return true
+		}
+
+		const content = normalizeMessageContent(msg)
+		// Status reactions only ever go to the status poster (and our own devices), even after reconnect.
+		if (isJidStatusBroadcast(remoteJid)) {
+			const reactionTargetKey = content?.reactionMessage?.key || content?.encReactionMessage?.targetMessageKey
+			if (reactionTargetKey) {
+				if (reactionTargetKey.fromMe) {
+					return false
+				}
+
+				if (reactionTargetKey.participant) {
+					const targetUser = jidNormalizedUser(reactionTargetKey.participant)
+					const candidates = await getRetryRequesterCandidates(requester)
+					return candidates.some(candidate => isLidJid(candidate) === isLidJid(targetUser) && candidate === targetUser)
+				}
+			}
+		}
+
+		const recordedRecipients = sentMessageRecipients.get(`${remoteJid}\u0000${id}`)
+		if (recordedRecipients) {
+			const candidates = await getRetryRequesterCandidates(requester)
+			if (candidates.some(candidate => recordedRecipients.has(candidate))) return true
+			// a list that came from the app can have been out of date when the message was sent
+			if (!isJidGroup(remoteJid) || !config.cachedGroupMetadata) return false
+		}
+
+		// after a restart nothing says who got a status, a broadcast or a direct message
+		if (!isJidGroup(remoteJid)) return true
+
+		const candidates = await getRetryRequesterCandidates(requester)
+		const isMember = (metadata: GroupMetadata | undefined) =>
+			!!metadata?.participants?.some(({ id, lid, phoneNumber }) =>
+				[id, lid, phoneNumber].some(jid => !!jid && candidates.includes(jidNormalizedUser(jid)))
+			)
+		const cached = await config.cachedGroupMetadata?.(remoteJid).catch(() => undefined)
+		if (isMember(cached)) return true
+
+		// the list the app keeps can miss someone who is in the group by now
+		const fresh = await groupMetadata(remoteJid).catch(err => {
+			logger.warn({ err, jid: remoteJid }, 'could not check whether a retry requester is in the group')
+			return undefined
+		})
+		return isMember(fresh)
+	}
 
 	/** this mutex ensures that each retryRequest will wait for the previous one to finish */
 	const retryMutex = makeMutex()
@@ -1501,6 +1589,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 		// Try to get messages from cache first, then fallback to getMessage
 		const msgs: (proto.IMessage | undefined)[] = []
+		let deniedUnauthorized = false
 		for (const id of ids) {
 			let msg: proto.IMessage | undefined
 
@@ -1528,7 +1617,19 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 				}
 			}
 
+			if (msg && !(await isAllowedRetryRequester(remoteJid, id, msg, participant))) {
+				logger.warn({ jid: remoteJid, id, participant }, 'ignoring retry request from a non-recipient')
+				msg = undefined
+				deniedUnauthorized = true
+			}
+
 			msgs.push(msg)
+		}
+
+		// a denied retry must not inject keys, reset the requester's session, or clear sender-key markers
+		const hasMessage = msgs.some(Boolean)
+		if (deniedUnauthorized && !hasMessage) {
+			return
 		}
 
 		let injectedFromBundle = false
@@ -1617,7 +1718,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			}
 		}
 
-		if (!injectedFromBundle) {
+		if (!injectedFromBundle && hasMessage) {
 			await assertSessions([participant])
 		}
 
