@@ -89,13 +89,15 @@ const retryReceipt = ({
 	count,
 	from = PEER_LID_DEVICE,
 	offline,
-	bundleRegId
+	bundleRegId,
+	error
 }: {
 	id: string
 	count: number
 	from?: string
 	offline?: string
 	bundleRegId?: number
+	error?: string | number
 }): BinaryNode => ({
 	tag: 'receipt',
 	attrs: {
@@ -106,7 +108,10 @@ const retryReceipt = ({
 		...(offline !== undefined ? { offline } : {})
 	},
 	content: [
-		{ tag: 'retry', attrs: { count: String(count), id, t: SENT_AT, v: '1' } },
+		{
+			tag: 'retry',
+			attrs: { count: String(count), id, t: SENT_AT, v: '1', ...(error !== undefined ? { error: String(error) } : {}) }
+		},
 		...(bundleRegId !== undefined ? keyBundle(bundleRegId) : [])
 	]
 })
@@ -134,6 +139,7 @@ const setup = async ({
 	})
 
 	const rows = new Map<string, unknown>()
+	const deletedSessions: string[] = []
 	const storeMapping = () => {
 		rows.set('lid-mapping/5511888888888', '222222222222222')
 		rows.set('lid-mapping/222222222222222_reverse', '5511888888888')
@@ -159,8 +165,10 @@ const setup = async ({
 				set: async data => {
 					for (const [type, entries] of Object.entries(data)) {
 						for (const [id, value] of Object.entries(entries)) {
-							if (value === null || value === undefined) rows.delete(`${type}/${id}`)
-							else rows.set(`${type}/${id}`, value)
+							if (value === null || value === undefined) {
+								if (type === 'session') deletedSessions.push(id)
+								rows.delete(`${type}/${id}`)
+							} else rows.set(`${type}/${id}`, value)
 						}
 					}
 				}
@@ -223,6 +231,7 @@ const setup = async ({
 		},
 		injectE2ESession,
 		deleteSession,
+		deletedSessions,
 		keyFetches: async () => {
 			await pump()
 			return sentNodes.filter(node => node.tag === 'iq' && node.attrs.xmlns === 'encrypt' && node.attrs.type === 'get')
@@ -239,6 +248,34 @@ const setup = async ({
 		}
 	}
 }
+
+describe('retry receipt error code session recreation', () => {
+	it('recreates the session for a MAC error code in the retry receipt', async () => {
+		const client = await setup({ enableAutoSessionRecreation: true })
+		try {
+			await client.receive(retryReceipt({ id: 'MSG_ERR_1', count: 2 }))
+			expect(client.deletedSessions).toHaveLength(1)
+
+			await client.receive(retryReceipt({ id: 'MSG_ERR_2', count: 2, error: 7 }))
+			expect(client.deletedSessions).toHaveLength(2)
+		} finally {
+			await client.end()
+		}
+	})
+
+	it('does not recreate the session for a non-MAC retry error code', async () => {
+		const client = await setup({ enableAutoSessionRecreation: true })
+		try {
+			await client.receive(retryReceipt({ id: 'MSG_ERR_3', count: 2 }))
+			expect(client.deletedSessions).toHaveLength(1)
+
+			await client.receive(retryReceipt({ id: 'MSG_ERR_4', count: 2, error: 1 }))
+			expect(client.deletedSessions).toHaveLength(1)
+		} finally {
+			await client.end()
+		}
+	})
+})
 
 describe('base-key check on repeated retries', () => {
 	it('detects a base-key collision when retry #2 arrives as PN and retry #3 arrives as LID', async () => {

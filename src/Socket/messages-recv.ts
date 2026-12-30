@@ -48,6 +48,7 @@ import {
 	MISSING_KEYS_ERROR_TEXT,
 	NACK_REASONS,
 	NO_MESSAGE_FOUND_ERROR_TEXT,
+	RetryReason,
 	SERVER_ERROR_CODES,
 	toNumber,
 	unixTimestampSeconds,
@@ -669,7 +670,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		await query(stanza)
 	}
 
-	const sendRetryRequest = async (node: BinaryNode, forceIncludeKeys = false) => {
+	const sendRetryRequest = async (node: BinaryNode, forceIncludeKeys = false, errorCode?: RetryReason) => {
 		const { fullMessage } = decodeMessageNode(node, authState.creds.me!.id, authState.creds.me!.lid || '')
 		const { key: msgKey } = fullMessage
 		const msgId = msgKey.id!
@@ -725,7 +726,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 				// Check if we have a session with this JID
 				const sessionId = signalRepository.jidToSignalProtocolAddress(fromJid)
 				const hasSession = await signalRepository.validateSession(fromJid)
-				const result = messageRetryManager.shouldRecreateSession(fromJid, hasSession.exists)
+				const result = messageRetryManager.shouldRecreateSession(fromJid, hasSession.exists, errorCode)
 				shouldRecreateSession = result.recreate
 				recreateReason = result.reason
 
@@ -1602,7 +1603,8 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		if (enableAutoSessionRecreation && messageRetryManager && retryCount > 1 && !injectedFromBundle) {
 			try {
 				const hasSession = await signalRepository.validateSession(participant)
-				const result = messageRetryManager.shouldRecreateSession(sessionId, hasSession.exists)
+				const retryErrorCode = messageRetryManager.parseRetryErrorCode(retryNode.attrs.error)
+				const result = messageRetryManager.shouldRecreateSession(sessionId, hasSession.exists, retryErrorCode)
 				shouldRecreateSession = result.recreate
 				recreateReason = result.reason
 
@@ -1906,7 +1908,12 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 								}
 
 								const encNode = getBinaryNodeChild(node, 'enc')
-								await sendRetryRequest(node, !encNode)
+								const stubReason = msg.messageStubParameters?.[0]
+								const retryErrorCode =
+									typeof stubReason === 'string' && /bad mac/i.test(stubReason)
+										? RetryReason.SignalErrorBadMac
+										: undefined
+								await sendRetryRequest(node, !encNode, retryErrorCode)
 								if (retryRequestDelayMs) {
 									await delay(retryRequestDelayMs)
 								}

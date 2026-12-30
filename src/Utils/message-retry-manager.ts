@@ -9,6 +9,8 @@ const MESSAGE_KEY_SEPARATOR = '\u0000'
 
 /** Timeout for session recreation - 1 hour */
 const RECREATE_SESSION_TIMEOUT = 60 * 60 * 1000 // 1 hour in milliseconds
+/** Minimum delay between MAC-error-driven session recreations */
+const MAC_RECREATE_COOLDOWN_MS = 5 * 60 * 1000 // 5 minutes in milliseconds
 const PHONE_REQUEST_DELAY = 3000
 export interface RecentMessageKey {
 	to: string
@@ -78,6 +80,11 @@ export class MessageRetryManager {
 	private messageKeyIndex = new Map<string, string>()
 	private sessionRecreateHistory = new LRUCache<string, number>({
 		ttl: RECREATE_SESSION_TIMEOUT * 2,
+		ttlAutopurge: true
+	})
+	private macRecreateHistory = new LRUCache<string, number>({
+		max: 10_000,
+		ttl: MAC_RECREATE_COOLDOWN_MS * 2,
 		ttlAutopurge: true
 	})
 	private retryCounters = new LRUCache<string, number>({
@@ -155,7 +162,21 @@ export class MessageRetryManager {
 
 		// IMMEDIATE recreation for MAC errors - session is definitely out of sync
 		if (errorCode !== undefined && MAC_ERROR_CODES.has(errorCode)) {
-			this.sessionRecreateHistory.set(jid, Date.now())
+			const now = Date.now()
+			const lastMacRecreate = this.macRecreateHistory.get(jid)
+			if (lastMacRecreate && now - lastMacRecreate < MAC_RECREATE_COOLDOWN_MS) {
+				this.logger.debug(
+					{ jid, errorCode: RetryReason[errorCode], cooldownMs: MAC_RECREATE_COOLDOWN_MS },
+					'MAC error during session recreation cooldown; skipping recreation'
+				)
+				return {
+					reason: `MAC error (code ${errorCode}: ${RetryReason[errorCode]}) during session recreation cooldown`,
+					recreate: false
+				}
+			}
+
+			this.macRecreateHistory.set(jid, now)
+			this.sessionRecreateHistory.set(jid, now)
 			this.statistics.sessionRecreations++
 			this.logger.warn(
 				{ jid, errorCode: RetryReason[errorCode] },
