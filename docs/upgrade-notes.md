@@ -8,6 +8,18 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## 1.8.0-furina — stable
+
+- Rilis stabil lini 1.8.0-furina (konsolidasi rc.1–rc.8): WAProto/WhatsApp Web
+  `2.3000.1061142094`, `ws` `8.23.4`, Phase 14 batch 2, dan security parity
+  upstream 7.3.1 (3a–3d; 3e N/A).
+- Detail perubahan per rc ada di CHANGELOG; catatan upgrade per area (auth
+  store, StickerAudio, product list, group admin reports/suspension, dsb.) ada
+  di section rc terkait.
+- Known limitations: live test tertentu belum dijalankan, advisory dev-only
+  Dependabot masih terbuka, dan sebagian backport upstream masih deferred.
+- Tidak ada perubahan API publik tambahan di luar yang sudah tercatat pada rc.
+
 ## 1.8.0-furina-rc.8 — Phase 14 batch 2 + security parity 7.3.1
 
 - WAProto dan versi WhatsApp Web naik ke `2.3000.1061047659`; konstanta runtime

@@ -1,5 +1,62 @@
 # Changelog
 
+## 1.8.0-furina - 2026-12-30
+
+Rilis stabil dari lini 1.8.0-furina (konsolidasi rc.1–rc.8). Detail lengkap tiap
+perubahan ada di catatan rc.1–rc.8; berikut ringkasan utamanya.
+
+### Changed
+- **Stable promotion:** lini `1.8.0-furina` dipromosikan sebagai rilis stabil
+  (Node.js >= 22.0.0, dual CJS/ESM, upstream Baileys `7.0.0-rc14` parity).
+- WAProto dan versi WhatsApp Web `2.3000.1061142094` (setelah rc.8
+  `1061047659`); konstanta runtime disinkronkan otomatis oleh workflow
+  `Update WAProto` (`sync-runtime-version.mjs` + `check-version-sync.mjs`),
+  field kustom fork dijaga `scripts/preserve-fork-proto-fields.mjs`.
+- `ws` dinaikkan ke `8.23.4` (menutup advisory yang sama dengan rc.4
+  `8.23.2`); lockfile di-regenerate dengan Yarn 4 repo.
+- Workflow `Update WAProto` dan `Update WhatsApp Version` diperketat: draft PR,
+  gate tsc/build sebelum PR, penjaga field proto, dan tidak force-delete branch.
+
+### Added
+- Product list thumbnail (`sendProductList` `headerImage`), business catalog
+  read-only via GraphQL, group admin reports (API + UI), group suspension
+  parsing, StickerAudio (Ogg Opus), dan backend Auth Store opsional
+  (SQLite/Redis/MongoDB/NekoDB/PostgreSQL) dengan hardening-nya.
+
+### Security
+- Parity upstream 7.3.1 (3a–3d): redaksi log history notification dan sync
+  action (secret → `[redacted]`), batas inflate history sync 256 MiB (Boom 413),
+  hardening argumen ffmpeg thumbnail (`-nostdin`, protocol/format whitelist,
+  timeout 60s + SIGKILL), dan otorisasi retry-resend (penerima tercatat /
+  anggota grup); PN-vs-LID same-digits N/A karena fork tidak memproses group
+  history bundle.
+- Backport keamanan sebelumnya: AES-GCM tag length, TOKEN_MAP prototype lookup,
+  BufferJSON reviver strict, encryptedStream `maxContentLength`, verifikasi
+  noise certificate + `Curve.verify`, validasi MAC trailer media download,
+  isolasi stanza handler, link preview public-only + validasi redirect, dan
+  hardening CodeQL (URL gambar hosted, parser fenced/rich message, reporting
+  token).
+- Auth Store: lock/session hardening, `safeAuthFileName`, izin SQLite 0600,
+  prefix Redis, owner-mark NekoDB, lifecycle PostgreSQL.
+
+### Fixed
+- Batch Phase 14: `pendingChatUpdates` cap 10.000, fanout SKDM grup tidak
+  menyertakan perangkat pengirim yang persis, `errorCode` retry diteruskan ke
+  pembuatan ulang sesi + cooldown MAC 5 menit.
+- Backport sepanjang rc.1–rc.8: pairing code lifecycle, status reaction/like,
+  retry resend per-device + patch hook, receipt/version timeout, socket
+  lifecycle, groups/communities/newsletter, history sync privacy, media ranged
+  download, header normalization, dan `requestLocation` message.
+
+### Known limitations
+- Live test yang belum dijalankan (NOT RUN): `suspended=true`, keep-alive
+  failure, retry live paksa, communities/status@broadcast di luar status
+  reaction.
+- Advisory dev-only Dependabot (domutils/css-what via cheerio/link-preview-js)
+  masih terbuka; CodeQL warnings ditunda.
+- Sebagian backport upstream masih deferred (mis. placeholder resend guard,
+  media readers, interactive/CTA); lihat catatan rc sebelumnya.
+
 ## 1.8.0-furina-rc.8 - 2026-12-30
 
 ### Changed
