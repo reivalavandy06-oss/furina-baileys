@@ -46,6 +46,8 @@ type BaileysEventData = Partial<BaileysEventMap>
 /** conditional chat updates waiting for their chat, per chat ID in arrival order */
 type PendingChatUpdates = Map<string, ChatUpdate[]>
 
+const MAX_PENDING_CHAT_UPDATES = 10000 // Limit queued pre-history chat updates to prevent memory bloat
+
 const BUFFERABLE_EVENT_SET = new Set<BaileysEvent>(BUFFERABLE_EVENT)
 
 type BaileysBufferableEventEmitter = BaileysEventEmitter & {
@@ -432,6 +434,16 @@ function append<E extends BufferableEvent>(
 						pending.push(update)
 					} else {
 						pendingChatUpdates.set(chatId, [update])
+						if (pendingChatUpdates.size > MAX_PENDING_CHAT_UPDATES) {
+							const oldestChatId = pendingChatUpdates.keys().next().value
+							if (oldestChatId !== undefined) {
+								pendingChatUpdates.delete(oldestChatId)
+								logger.debug(
+									{ chatId: oldestChatId, maxPendingChatUpdates: MAX_PENDING_CHAT_UPDATES },
+									'pendingChatUpdates limit reached, dropped oldest entry'
+								)
+							}
+						}
 					}
 				}
 				// otherwise -- condition not met, update is invalid

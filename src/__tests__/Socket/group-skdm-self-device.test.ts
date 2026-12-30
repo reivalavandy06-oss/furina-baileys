@@ -86,9 +86,10 @@ const relayGroupMessage = async () => {
 			}) as never,
 		userDevicesCache: {
 			mget: async () => ({
-				// sender account (device 4 is this socket): zero device + one companion device
+				// sender account (device 4 is this socket): zero device + companion devices, including this socket
 				'5511999999999': [
 					{ user: '5511999999999', server: 's.whatsapp.net', device: 0 },
+					{ user: '5511999999999', server: 's.whatsapp.net', device: 4 },
 					{ user: '5511999999999', server: 's.whatsapp.net', device: 7 }
 				],
 				'222222222222222': [
@@ -187,7 +188,7 @@ const participantJids = (node: BinaryNode): string[] => {
 }
 
 describe('group sender-key distribution (H3 documented behavior)', () => {
-	it('includes the sender account own companion devices in group SKDM recipients', async () => {
+	it('skips the exact sender device but includes other own devices in group SKDM recipients', async () => {
 		const client = await relayGroupMessage()
 		try {
 			await client.sock.relayMessage(GROUP, { conversation: 'hello group' }, { messageId: 'GROUP_MSG_1' })
@@ -197,21 +198,25 @@ describe('group sender-key distribution (H3 documented behavior)', () => {
 			const messageNode = client.sentNodes.find(n => n.tag === 'message' && n.attrs.id === 'GROUP_MSG_1')!
 			const recipients = participantJids(messageNode)
 
-			// existing behavior: own account zero-device and companion device are not filtered
+			// own account zero-device and other companion devices are not filtered
 			// out of the group fanout (device 0 is encoded without a device suffix)
 			expect(recipients).toEqual(
 				expect.arrayContaining(['5511999999999@s.whatsapp.net', '5511999999999:7@s.whatsapp.net'])
 			)
+			// this socket's own device is excluded from the fanout
+			expect(recipients).not.toContain('5511999999999:4@s.whatsapp.net')
 			expect(recipients).toEqual(expect.arrayContaining([CONTACT, '222222222222222:3@lid']))
 			// pairwise encryption targeted own devices too (SKDM copy path)
 			expect(client.encryptedJids).toEqual(
 				expect.arrayContaining(['5511999999999@s.whatsapp.net', '5511999999999:7@s.whatsapp.net'])
 			)
+			expect(client.encryptedJids).not.toContain('5511999999999:4@s.whatsapp.net')
 			// sender-key memory records every recipient that got the SKDM
 			const groupMemory = client.senderKeyMemory[GROUP] || {}
 			expect(Object.keys(groupMemory)).toEqual(
 				expect.arrayContaining(['5511999999999@s.whatsapp.net', '5511999999999:7@s.whatsapp.net'])
 			)
+			expect(Object.keys(groupMemory)).not.toContain('5511999999999:4@s.whatsapp.net')
 		} finally {
 			await client.end()
 		}

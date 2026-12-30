@@ -123,6 +123,27 @@ describe('MessageRetryManager shouldRecreateSession', () => {
 		const result = manager.shouldRecreateSession('123@s.whatsapp.net', true, RetryReason.SignalErrorNoSession)
 		expect(result.recreate).toBe(false)
 	})
+
+	it('rate-limits repeated MAC-driven recreations within the cooldown window', () => {
+		jest.useFakeTimers()
+		try {
+			const manager = createManager(3)
+			expect(manager.shouldRecreateSession('123@s.whatsapp.net', true, RetryReason.SignalErrorBadMac).recreate).toBe(
+				true
+			)
+
+			const second = manager.shouldRecreateSession('123@s.whatsapp.net', true, RetryReason.SignalErrorBadMac)
+			expect(second.recreate).toBe(false)
+			expect(second.reason).toContain('cooldown')
+
+			jest.advanceTimersByTime(5 * 60 * 1000 + 1)
+			expect(manager.shouldRecreateSession('123@s.whatsapp.net', true, RetryReason.SignalErrorBadMac).recreate).toBe(
+				true
+			)
+		} finally {
+			jest.useRealTimers()
+		}
+	})
 })
 
 describe('MessageRetryManager parseRetryErrorCode', () => {
