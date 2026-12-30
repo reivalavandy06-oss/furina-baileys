@@ -290,6 +290,20 @@ export function decryptEventResponse(
 	}
 }
 
+/** the log-safe metadata of a history notification: the full one also holds its media key and sometimes the chunk itself */
+export const historyNotificationForLog = (
+	histNotification: proto.Message.IHistorySyncNotification
+): Pick<
+	proto.Message.IHistorySyncNotification,
+	'syncType' | 'chunkOrder' | 'progress' | 'fileLength' | 'peerDataRequestSessionId'
+> => ({
+	syncType: histNotification.syncType,
+	chunkOrder: histNotification.chunkOrder,
+	progress: histNotification.progress,
+	fileLength: histNotification.fileLength,
+	peerDataRequestSessionId: histNotification.peerDataRequestSessionId
+})
+
 const processMessage = async (
 	message: WAMessage,
 	{
@@ -377,7 +391,8 @@ const processMessage = async (
 
 				logger?.info(
 					{
-						histNotification,
+						// only the chunk's metadata: the notification also holds its media key and sometimes the chunk itself
+						histNotification: historyNotificationForLog(histNotification),
 						process,
 						id: message.key.id,
 						isLatest
