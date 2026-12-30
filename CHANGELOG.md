@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.8.0-furina-rc.8 - 2026-12-30
+
+### Changed
+- WAProto dan versi WhatsApp Web diselaraskan ke `2.3000.1061047659`; konstanta
+  runtime `src/Defaults/index.ts` dan `src/Utils/generics.ts` kini disinkronkan
+  otomatis oleh workflow `Update WAProto` lewat `scripts/sync-runtime-version.mjs`
+  dan dijaga `scripts/check-version-sync.mjs`; field kustom fork tetap dijaga
+  `scripts/preserve-fork-proto-fields.mjs`.
+
+### Security
+- Log `got history notification` hanya mencetak metadata chunk
+  (syncType/chunkOrder/progress/fileLength/peerDataRequestSessionId) tanpa media
+  key atau inline payload. Log sync action me-redaksi
+  `chatLockSettings.secretCode`, `sharedDeviceSecretAction`,
+  `hatchCvmSecretAction`, `wasaRootSecretAction`, dan `nctSaltSyncAction`
+  menjadi `[redacted]`; secret action tidak lagi di-debug mentah.
+- Inflate history sync dibatasi 256 MiB baik di jalur streaming maupun inline
+  payload (Boom 413 saat melewati batas).
+- Argumen ffmpeg thumbnail dibatasi: `-nostdin`, `-protocol_whitelist`
+  (`file` untuk path lokal, `http,https,tcp,tls` untuk link),
+  `-format_whitelist` upstream, input `file:`, timeout 60 detik + SIGKILL.
+- Otorisasi retry-resend: penerima per pesan grup/status/reaksi dicatat
+  (LRU 1024) dan hanya akun sendiri, penerima terdaftar, atau anggota grup
+  saat ini yang boleh meminta kirim ulang; retry dari non-penerima diabaikan
+  sebelum injeksi sesi atau penghapusan sender key.
+- PN-vs-LID same-digits (7.3.1): tidak berlaku — fork tidak memproses group
+  history bundle.
+
+### Fixed
+- Event buffer: `pendingChatUpdates` dibatasi 10.000 entri (evict tertua) agar
+  memori tidak tumbuh tanpa batas.
+- Group sender-key fanout: perangkat pengirim yang persis tidak lagi ikut
+  menerima SKDM (paritas upstream 7.3.1; menghindari enkripsi ganda/479).
+- Retry: `errorCode` pada retry receipt diteruskan ke keputusan pembuatan ulang
+  sesi (`parseRetryErrorCode`; Bad MAC menjadi `SignalErrorBadMac`) ditambah
+  cooldown MAC 5 menit (LRU 10.000 entri).
+
 ## 1.8.0-furina-rc.7 - 2026-12-29
 
 ### Changed

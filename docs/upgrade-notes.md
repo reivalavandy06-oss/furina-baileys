@@ -8,6 +8,20 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## 1.8.0-furina-rc.8 — Phase 14 batch 2 + security parity 7.3.1
+
+- WAProto dan versi WhatsApp Web naik ke `2.3000.1061047659`; konstanta runtime
+  disinkronkan otomatis oleh workflow `Update WAProto` dan dijaga check
+  konsistensi.
+- Phase 14 batch 2: batas `pendingChatUpdates` 10.000 entri, fanout SKDM grup
+  tidak lagi menyertakan perangkat pengirim yang persis, dan `errorCode` retry
+  diteruskan ke keputusan pembuatan ulang sesi plus cooldown MAC 5 menit.
+- Security parity 7.3.1 (3a–3d): redaksi log history/sync action, batas inflate
+  history sync 256 MiB, hardening argumen ffmpeg thumbnail, dan otorisasi
+  retry-resend berbasis penerima tercatat/anggota grup. Bagian PN-vs-LID
+  same-digits tidak berlaku karena fork tidak memproses group history bundle.
+- Tidak ada perubahan API publik yang disengaja pada rilis ini.
+
 ## 1.8.0-furina-rc.7 — Sinkronisasi proto/version + hardening workflow
 
 - WAProto dan versi WhatsApp Web naik ke `2.3000.1060924617`; field proto kustom
