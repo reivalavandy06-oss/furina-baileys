@@ -320,11 +320,91 @@ export const chatModificationToAppPatch = (mod: ChatModification, jid: string) =
 	return patch
 }
 
+type SecretSyncActionValue = Record<string, any>
+
+/** actions whose values carry device/account secrets that must never reach the logs */
+const hasSecretSyncAction = (action: proto.ISyncActionValue | null | undefined) => {
+	const value = action as SecretSyncActionValue | null | undefined
+	return !!(
+		value?.sharedDeviceSecretAction ||
+		value?.hatchCvmSecretAction ||
+		value?.wasaRootSecretAction ||
+		value?.nctSaltSyncAction
+	)
+}
+
+/** redacts secret-bearing sync action fields before logging, like upstream sanitizeSyncActionForLog */
+const sanitizeSyncActionForLog = (syncAction: ChatMutation): ChatMutation => {
+	const value = syncAction.syncAction?.value as SecretSyncActionValue | null | undefined
+	if (!value) {
+		return syncAction
+	}
+
+	const hasSecret =
+		!!value.sharedDeviceSecretAction?.secret ||
+		!!value.hatchCvmSecretAction?.secret ||
+		!!value.wasaRootSecretAction?.secrets?.some((entry: SecretSyncActionValue) => entry?.rootSecret) ||
+		!!value.nctSaltSyncAction?.salt ||
+		!!value.chatLockSettings?.secretCode
+
+	if (!hasSecret) {
+		return syncAction
+	}
+
+	const redactedValue: SecretSyncActionValue = { ...value }
+	if (value.sharedDeviceSecretAction) {
+		redactedValue.sharedDeviceSecretAction = {
+			...value.sharedDeviceSecretAction,
+			secret: value.sharedDeviceSecretAction.secret ? '[redacted]' : undefined
+		}
+	}
+
+	if (value.hatchCvmSecretAction) {
+		redactedValue.hatchCvmSecretAction = {
+			...value.hatchCvmSecretAction,
+			secret: value.hatchCvmSecretAction.secret ? '[redacted]' : undefined
+		}
+	}
+
+	if (value.wasaRootSecretAction) {
+		redactedValue.wasaRootSecretAction = {
+			...value.wasaRootSecretAction,
+			secrets: value.wasaRootSecretAction.secrets?.map((entry: SecretSyncActionValue) => ({
+				...entry,
+				rootSecret: entry?.rootSecret ? '[redacted]' : undefined
+			}))
+		}
+	}
+
+	if (value.nctSaltSyncAction) {
+		redactedValue.nctSaltSyncAction = {
+			...value.nctSaltSyncAction,
+			salt: value.nctSaltSyncAction.salt ? '[redacted]' : undefined
+		}
+	}
+
+	if (value.chatLockSettings?.secretCode) {
+		redactedValue.chatLockSettings = {
+			...value.chatLockSettings,
+			secretCode: '[redacted]'
+		}
+	}
+
+	return {
+		...syncAction,
+		syncAction: {
+			...syncAction.syncAction,
+			value: redactedValue as unknown as proto.ISyncActionValue
+		}
+	}
+}
+
 export const processSyncAction = (syncAction: ChatMutation, ev: BaileysEventEmitter, me: Contact, initialSyncOpts?: InitialAppStateSyncOptions, logger?: ILogger) => {
 	const isInitialSync = !!initialSyncOpts
 	const accountSettings = initialSyncOpts?.accountSettings
 
-	logger?.trace({ syncAction, initialSync: !!initialSyncOpts }, 'processing sync action')
+	const loggableSyncAction = sanitizeSyncActionForLog(syncAction)
+	logger?.trace({ syncAction: loggableSyncAction, initialSync: !!initialSyncOpts }, 'processing sync action')
 	const { syncAction: { value: action }, index: [type, id, msgId, fromMe] } = syncAction
 	if (action?.muteAction) { ev.emit('chats.update', [{ id, muteEndTime: action.muteAction?.muted ? toNumber(action.muteAction.muteEndTimestamp) : null, conditional: getChatUpdateConditional(id!, undefined) }]) }
 	else if (action?.archiveChatAction || type === 'archive' || type === 'unarchive') { const archiveAction = action?.archiveChatAction; const isArchived = archiveAction ? archiveAction.archived : type === 'archive'; const msgRange = !accountSettings?.unarchiveChats ? undefined : archiveAction?.messageRange; ev.emit('chats.update', [{ id, archived: isArchived, conditional: getChatUpdateConditional(id!, msgRange) }]) }
@@ -348,7 +428,8 @@ export const processSyncAction = (syncAction: ChatMutation, ev: BaileysEventEmit
 	else if (action?.notificationActivitySettingAction?.notificationActivitySetting) { ev.emit('settings.update', { setting: 'notificationActivitySetting', value: action.notificationActivitySettingAction.notificationActivitySetting }) }
 	else if (action?.lidContactAction) { ev.emit('contacts.upsert', [{ id: id!, name: action.lidContactAction.fullName || action.lidContactAction.firstName || action.lidContactAction.username || undefined, username: action.lidContactAction.username || undefined, lid: id!, phoneNumber: undefined }]) }
 	else if (action?.privacySettingChannelsPersonalisedRecommendationAction) { ev.emit('settings.update', { setting: 'channelsPersonalisedRecommendation', value: action.privacySettingChannelsPersonalisedRecommendationAction }) }
-	else { logger?.debug({ syncAction, id }, 'unprocessable update') }
+	else if (hasSecretSyncAction(action)) { /* internal device/account secrets must never be emitted in plain form or dumped as unprocessable */ }
+	else { logger?.debug({ syncAction: loggableSyncAction, id }, 'unprocessable update') }
 	function getChatUpdateConditional(id: string, msgRange: proto.SyncActionValue.ISyncActionMessageRange | null | undefined): ChatUpdate['conditional'] { return isInitialSync ? data => { const chat = data.historySets.chats[id] || data.chatUpserts[id]; if (chat) return msgRange ? isValidPatchBasedOnMessageRange(chat, msgRange) : true } : undefined }
 	function isValidPatchBasedOnMessageRange(chat: Chat, msgRange: proto.SyncActionValue.ISyncActionMessageRange | null | undefined) { const lastMsgTimestamp = Number(msgRange?.lastMessageTimestamp || msgRange?.lastSystemMessageTimestamp || 0); const chatLastMsgTimestamp = Number(chat?.lastMessageRecvTimestamp || 0); return lastMsgTimestamp >= chatLastMsgTimestamp }
 }

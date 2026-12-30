@@ -115,6 +115,38 @@ export async function getMediaKeys(
 	}
 }
 
+/** the formats ffmpeg may read. Others, like playlists, can make it open more files than the one it is given */
+const FFMPEG_VIDEO_FORMATS =
+	'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegvideo,m4v,h264,hevc,ogg,gif,dv,mxf,rm,wtv'
+
+/** the first frame takes well under a second, so ffmpeg is stuck if it needs this long */
+const FFMPEG_THUMB_TIMEOUT_MS = 60_000
+
+/** builds the ffmpeg arguments used to extract a video thumbnail from a local path or a link */
+export const buildVideoThumbArgs = (path: string, destPath: string, time: string, size: { width: number; height: number }) => {
+	// Baileys always gives a local path, but apps may call `generateThumbnail` with a link
+	const isLink = /^https?:\/\//i.test(path)
+	return [
+		'-nostdin',
+		'-protocol_whitelist',
+		isLink ? 'http,https,tcp,tls' : 'file',
+		'-format_whitelist',
+		FFMPEG_VIDEO_FORMATS,
+		'-ss',
+		time,
+		'-i',
+		isLink || path.startsWith('file:') ? path : `file:${path}`,
+		'-y',
+		'-vf',
+		`scale=${size.width}:-1`,
+		'-vframes',
+		'1',
+		'-f',
+		'image2',
+		destPath
+	]
+}
+
 /** Extracts video thumb using FFMPEG */
 export const extractVideoThumb = async (
 	path: string,
@@ -138,8 +170,8 @@ export const extractVideoThumb = async (
 	return new Promise<void>((resolve, reject) => {
 		execFile(
 			'ffmpeg',
-			['-ss', time, '-i', path, '-y', '-vf', `scale=${size.width}:-1`, '-vframes', '1', '-f', 'image2', destPath],
-			{ timeout: 30_000 },
+			buildVideoThumbArgs(path, destPath, time, size),
+			{ timeout: FFMPEG_THUMB_TIMEOUT_MS, killSignal: 'SIGKILL' },
 			err => {
 				if (err) {
 					reject(err)
