@@ -1,6 +1,6 @@
 Lisensi
 
-Detail lisensi Apache-2.0 dan kewajiban atribusi.
+Detail lisensi MIT AND Apache-2.0 dan kewajiban atribusi.
 
 [Dokumentasi utama](../README.md) · **Navigasi docs:** [beranda](index.md)
 
@@ -10,11 +10,15 @@ Detail lisensi Apache-2.0 dan kewajiban atribusi.
 
 ### English
 
-Licensed under **Apache License 2.0** with attribution requirements.
+Furina-Baileys is distributed under **MIT AND Apache-2.0**.
+
+- Original **Baileys** code by **WhiskeySockets** is licensed under the **MIT License**. See [LICENSE-MIT](../LICENSE-MIT).
+- Modifications and additions by **Avandy** are licensed under the **Apache License 2.0**. See [LICENSE](../LICENSE).
+- Attribution notices must be retained as described in [NOTICE.md](../NOTICE.md).
 
 **Copyright:**
-- WhiskeySockets/Baileys (2025) — original project
-- Avandy (2026) — modifications and additional features
+- WhiskeySockets/Baileys — original project
+- Avandy — modifications and additional features
 
 **Attribution Requirement:**
 
@@ -30,17 +34,21 @@ Based on [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys)
 Modifications by Avandy
 ```
 
-**Forking policy:** Forks must maintain proper attribution. Removing credits without permission may result in DMCA takedown notices.
+**Forking policy:** Forks must maintain proper attribution as described in NOTICE.md.
 
 ---
 
 ### Bahasa Indonesia
 
-Dilisensikan di bawah **Apache License 2.0** dengan syarat atribusi.
+Furina-Baileys didistribusikan di bawah **MIT AND Apache-2.0**.
+
+- Kode asli **Baileys** dari **WhiskeySockets** berlisensi **MIT**. Lihat [LICENSE-MIT](../LICENSE-MIT).
+- Modifikasi dan tambahan oleh **Avandy** berlisensi **Apache License 2.0**. Lihat [LICENSE](../LICENSE).
+- Aturan atribusi wajib dipertahankan sesuai [NOTICE.md](../NOTICE.md).
 
 **Hak Cipta:**
-- WhiskeySockets/Baileys (2025) — proyek asli
-- Avandy (2026) — modifikasi dan fitur tambahan
+- WhiskeySockets/Baileys — proyek asli
+- Avandy — modifikasi dan fitur tambahan
 
 **Syarat Atribusi:**
 
@@ -56,7 +64,7 @@ Berdasarkan [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys)
 Modifikasi oleh Avandy
 ```
 
-**Kebijakan forking:** Fork wajib mempertahankan atribusi yang tepat. Menghapus kredit tanpa izin dapat dikenakan DMCA takedown notice.
+**Kebijakan forking:** Fork wajib mempertahankan atribusi yang tepat sesuai NOTICE.md.
 
 **Disclaimer:** Library ini untuk automation yang legitim. Penyalahgunaan (spam, scam, blast tanpa izin) adalah tanggung jawab user, bukan developer.
 

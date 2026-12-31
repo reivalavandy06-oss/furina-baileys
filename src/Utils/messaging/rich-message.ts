@@ -771,7 +771,7 @@ export class RichMessageBuilder {
 		return this.addViewModel({ __typename: 'GenAIActionRowLayoutViewModel', actions })
 	}
 
-	// ── layout stacks (Elaina / zaileys style) ───────────────────────────
+	// ── layout stacks (GenAI view models) ───────────────────────────────
 	addHStack(viewModels: Record<string, unknown>[]): this {
 		return this.addViewModel({
 			__typename: 'GenAIHStackLayoutViewModel',

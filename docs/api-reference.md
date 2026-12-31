@@ -178,5 +178,5 @@ The guard is captured when `makeWASocket(config)` is created, so later mutation 
 - [Commerce](commerce.md) — Payment request, katalog produk, dan fetch catalog bisnis.
 - **API Reference** — _halaman ini_
 - [Troubleshooting](troubleshooting.md) — Masalah umum, reconnect, session, rate limit, delivery, quarantine.
-- [Lisensi](license.md) — Detail lisensi Apache-2.0 dan kewajiban atribusi.
+- [Lisensi](license.md) — Detail lisensi MIT AND Apache-2.0 dan kewajiban atribusi.
 - [Credits](credits.md) — Kredit dan atribusi proyek.

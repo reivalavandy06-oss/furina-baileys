@@ -80,5 +80,5 @@ dibawa pada node `<meta>` beserta penanda `context_source="event_invitation"`:
 - **Event Invites** — _halaman ini_
 - [API Reference](api-reference.md) — Daftar API publik yang tersedia.
 - [Troubleshooting](troubleshooting.md) — Masalah umum, reconnect, session, rate limit, delivery, quarantine.
-- [Lisensi](license.md) — Detail lisensi Apache-2.0 dan kewajiban atribusi.
+- [Lisensi](license.md) — Detail lisensi MIT AND Apache-2.0 dan kewajiban atribusi.
 - [Credits](credits.md) — Kredit dan atribusi proyek.
