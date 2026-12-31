@@ -119,6 +119,29 @@ describe('WebSocketClient', () => {
 		}
 	})
 
+	it('removes forwarding listeners from the underlying socket after close()', async () => {
+		const client = new WebSocketClient(new URL('ws://localhost/ws/chat'), {
+			connectTimeoutMs: 20_000
+		} as SocketConfig)
+		const fakeWs = Object.assign(new EventEmitter(), {
+			readyState: 1,
+			close: () => {
+				fakeWs.readyState = 3
+				fakeWs.emit('close')
+			},
+			terminate: () => {
+				fakeWs.readyState = 3
+			}
+		})
+		fakeWs.on('message', () => {})
+		fakeWs.on('error', () => {})
+		Object.assign(client, { socket: fakeWs })
+
+		expect(fakeWs.eventNames().length).toBeGreaterThan(0)
+		await client.close()
+		expect(fakeWs.eventNames()).toEqual([])
+	})
+
 	it('fails send without a socket instead of throwing', () => {
 		const client = new WebSocketClient(new URL('ws://127.0.0.1/ws/chat'), {
 			connectTimeoutMs: 20_000

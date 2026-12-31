@@ -36,11 +36,21 @@ export class WebSocketClient extends AbstractSocketClient {
 
 		this.socket.setMaxListeners(0)
 
-		const events = ['close', 'error', 'upgrade', 'message', 'open', 'ping', 'pong', 'unexpected-response']
+		const socket = this.socket
+		const events = ['error', 'upgrade', 'message', 'open', 'ping', 'pong', 'unexpected-response']
 
 		for (const event of events) {
-			this.socket?.on(event, (...args: any[]) => this.emit(event, ...args))
+			socket.on(event, (...args: any[]) => this.emit(event, ...args))
 		}
+
+		// After the underlying WebSocket closes (remotely or locally), forward 'close' first
+		// and then detach all forwarding listeners so the closed socket does not retain them.
+		socket.on('close', (...args: any[]) => {
+			this.emit('close', ...args)
+			if (socket.readyState === WebSocket.CLOSED) {
+				socket.removeAllListeners()
+			}
+		})
 	}
 
 	async close() {
@@ -50,6 +60,7 @@ export class WebSocketClient extends AbstractSocketClient {
 		}
 
 		if (socket.readyState === WebSocket.CLOSED) {
+			socket.removeAllListeners()
 			if (this.socket === socket) {
 				this.socket = null
 			}
@@ -99,6 +110,7 @@ export class WebSocketClient extends AbstractSocketClient {
 			tryClose('close')
 		})
 
+		socket.removeAllListeners()
 		if (this.socket === socket) {
 			this.socket = null
 		}
