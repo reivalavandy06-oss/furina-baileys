@@ -1,4 +1,6 @@
+import { jest } from '@jest/globals'
 import { createHash } from 'crypto'
+import { EventEmitter } from 'events'
 import * as http from 'http'
 import type { AddressInfo } from 'net'
 import { WebSocketClient } from '../../../Socket/Client/websocket'
@@ -8,6 +10,32 @@ import type { SocketConfig } from '../../../Types'
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 describe('WebSocketClient', () => {
+	it.each(['close', 'terminate'] as const)('rejects close() and cleans up when %s throws', async method => {
+		const client = new WebSocketClient(new URL('ws://localhost/ws/chat'), {
+			connectTimeoutMs: 20_000
+		} as SocketConfig)
+		const error = new Error('transport failed')
+		const socket = Object.assign(new EventEmitter(), {
+			readyState: 1,
+			close: jest.fn(),
+			terminate: jest.fn()
+		})
+		socket[method].mockImplementation(() => {
+			throw error
+		})
+		Object.assign(client, { socket })
+		jest.useFakeTimers()
+		try {
+			const rejected = expect(client.close()).rejects.toBe(error)
+			jest.runOnlyPendingTimers()
+			await rejected
+			expect(socket.listenerCount('close')).toBe(0)
+			expect(socket.terminate).toHaveBeenCalledTimes(1)
+		} finally {
+			jest.useRealTimers()
+		}
+	})
+
 	let server: http.Server | undefined
 
 	afterEach(async () => {
