@@ -6,6 +6,8 @@ import type { BinaryNode, BinaryNodeCodingOptions } from './types'
 
 const inflatePromise = promisify(inflate)
 
+class NestedJidError extends Error {}
+
 export const decompressingIfRequired = async (buffer: Buffer) => {
 	if (2 & buffer.readUInt8()) {
 		buffer = await inflatePromise(buffer.slice(1))
@@ -139,8 +141,8 @@ export const decodeDecompressedBinaryNode = (
 	}
 
 	const readJidPair = () => {
-		const i = readString(readByte()!)
-		const j = readString(readByte()!)
+		const i = readString(readByte()!, false)
+		const j = readString(readByte()!, false)
 		if (j) {
 			return (i || '') + '@' + j
 		}
@@ -153,7 +155,7 @@ export const decodeDecompressedBinaryNode = (
 		const domainType = Number(rawDomainType)
 
 		const device = readByte()
-		const user = readString(readByte()!)
+		const user = readString(readByte()!, false)
 
 		let server: JidServer = 's.whatsapp.net' // default whatsapp server
 		if (domainType === WAJIDDomains.LID) {
@@ -168,29 +170,31 @@ export const decodeDecompressedBinaryNode = (
 	}
 
 	const readFbJid = () => {
-		const user = readString(readByte()!)
+		const user = readString(readByte()!, false)
 		const device = readInt(2)
-		const server = readString(readByte()!)
+		const server = readString(readByte()!, false)
 		return `${user}:${device}@${server}`
 	}
 
 	const readInteropJid = () => {
-		const user = readString(readByte()!)
+		const user = readString(readByte()!, false)
 		const device = readInt(2)
 		const integrator = readInt(2)
 
 		let server = 'interop'
 		const beforeServer = indexRef.index
 		try {
-			server = readString(readByte()!)
+			server = readString(readByte()!, false)
 		} catch (err) {
+			// An omitted server is allowed, but a JID in its place is never a server name.
+			if (err instanceof NestedJidError) throw err
 			indexRef.index = beforeServer
 		}
 
 		return `${integrator}-${user}:${device}@${server}`
 	}
 
-	const readString = (tag: number): string => {
+	const readString = (tag: number, allowJid = true): string => {
 		if (tag >= 1 && tag < SINGLE_BYTE_TOKENS.length) {
 			return SINGLE_BYTE_TOKENS[tag] || ''
 		}
@@ -210,12 +214,16 @@ export const decodeDecompressedBinaryNode = (
 			case TAGS.BINARY_32:
 				return readStringFromChars(readInt(4))
 			case TAGS.JID_PAIR:
+				if (!allowJid) throw new NestedJidError('unexpected nested jid tag: ' + tag)
 				return readJidPair()
 			case TAGS.FB_JID:
+				if (!allowJid) throw new NestedJidError('unexpected nested jid tag: ' + tag)
 				return readFbJid()
 			case TAGS.INTEROP_JID:
+				if (!allowJid) throw new NestedJidError('unexpected nested jid tag: ' + tag)
 				return readInteropJid()
 			case TAGS.AD_JID:
+				if (!allowJid) throw new NestedJidError('unexpected nested jid tag: ' + tag)
 				return readAdJid()
 			case TAGS.HEX_8:
 			case TAGS.NIBBLE_8:

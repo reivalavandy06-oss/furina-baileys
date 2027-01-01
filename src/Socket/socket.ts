@@ -706,6 +706,7 @@ export const makeSocket = (config: SocketConfig) => {
 				logger.error({ err }, 'error in socket end handler')
 			}
 		}
+		socketEndHandlers.length = 0
 
 		releaseBufferedEvents()
 
