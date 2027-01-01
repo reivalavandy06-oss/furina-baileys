@@ -2,7 +2,7 @@ import { Boom } from '@hapi/boom'
 import { createHash, randomBytes, randomInt } from 'crypto'
 import type Long from 'long'
 import { proto } from '../../WAProto/index.js'
-const baileysVersion = [2, 3000, 1061233674]
+const baileysVersion = [2, 3000, 1061306481]
 import type {
 	BaileysEventEmitter,
 	BaileysEventMap,
