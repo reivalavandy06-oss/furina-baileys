@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    groups:
+      npm_and_yarn:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
+    ignore:
+      # Dev-only chain: optional peer link-preview-js -> cheerio 1.0.0-rc.11.
+      # Forcing css-what/domutils/parse5 to the patched majors breaks cheerio
+      # (css-select adapter isTag error); revisit when cheerio supports them.
+      - dependency-name: "css-what"
+      - dependency-name: "domutils"
+      - dependency-name: "parse5"
