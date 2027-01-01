@@ -8,6 +8,13 @@ auth store `1.8.0-furina-rc.3`. Isi branch pengembangan **belum tentu sama denga
 sampai rilis berikutnya dipublikasikan oleh maintainer. Nomor versi package tidak
 diubah oleh dokumen ini.
 
+## Unreleased — License clarification
+
+- Package license clarified as **MIT AND Apache-2.0**: original WhiskeySockets/Baileys
+  code remains MIT (`LICENSE-MIT`); modifications and additions by Avandy are
+  Apache-2.0 (`LICENSE`). Attribution requirements are documented in `NOTICE.md`.
+  No runtime behavior changes.
+
 ## 1.8.0-furina — stable
 
 - Rilis stabil lini 1.8.0-furina (konsolidasi rc.1–rc.8): WAProto/WhatsApp Web

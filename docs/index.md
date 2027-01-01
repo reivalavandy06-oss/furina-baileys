@@ -44,7 +44,7 @@ Dokumentasi lengkap `@vanzzz/furina-baileys`. README di root repo berisi ringkas
 [Upgrade Notes](upgrade-notes.md) | Perubahan branch pengembangan: Node minimum, wrapper lifecycle, CAS SQLite, error storage, migrasi non-atomic, dan ownership |
 [Test Integrasi Auth Store](testing/auth-store-integration.md) | Suite backend nyata (opt-in), isolasi namespace, dan status cakupan |
 [Troubleshooting](troubleshooting.md) | Masalah umum dan solusinya |
-[License](license.md) | Apache-2.0 dan kewajiban atribusi |
+[License](license.md) | MIT AND Apache-2.0 dan kewajiban atribusi |
 [Credits](credits.md) | Kredit proyek |
 
 ---

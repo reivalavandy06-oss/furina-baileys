@@ -25,7 +25,7 @@
   "bugs": {
     "url": "https://github.com/reivalavandy06-oss/furina-baileys/issues"
   },
-  "license": "Apache-2.0",
+  "license": "MIT AND Apache-2.0",
   "author": "Avandy",
   "main": "./lib/cjs/index.js",
   "module": "./lib/esm/index.js",
@@ -41,6 +41,8 @@
     "lib/**/*",
     "WAProto/**/*",
     "LICENSE",
+    "LICENSE-MIT",
+    "NOTICE.md",
     "README.md",
     "CHANGELOG.md",
     "engine-requirements.js"

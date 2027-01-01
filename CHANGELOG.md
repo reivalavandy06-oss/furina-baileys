@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — License clarification
+
+### Changed
+- **License clarified as MIT AND Apache-2.0**: original WhiskeySockets/Baileys code remains MIT (`LICENSE-MIT`), modifications and additions by Avandy are Apache-2.0 (`LICENSE`), package metadata updated to `MIT AND Apache-2.0`, and attribution requirements documented in `NOTICE.md`.
+
 ## 1.8.0-furina - 2026-12-30
 
 Rilis stabil dari lini 1.8.0-furina (konsolidasi rc.1–rc.8). Detail lengkap tiap

@@ -10,7 +10,7 @@ Fork aktif dari [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baile
   <a href="https://www.npmjs.com/package/@vanzzz/furina-baileys"><img alt="npm latest" src="https://img.shields.io/npm/v/@vanzzz/furina-baileys/latest.svg"></a>
   <a href="https://www.npmjs.com/package/@vanzzz/furina-baileys"><img alt="npm next" src="https://img.shields.io/npm/v/@vanzzz/furina-baileys/next.svg"></a>
   <a href="https://nodejs.org/"><img alt="Node.js >= 22.0.0" src="https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg"></a>
-  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
+  <a href="NOTICE.md"><img alt="License MIT AND Apache-2.0" src="https://img.shields.io/badge/license-MIT%20AND%20Apache--2.0-blue.svg"></a>
   <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/typescript-5.9-blue.svg"></a>
   <a href="package.json"><img alt="Dual CJS/ESM" src="https://img.shields.io/badge/module-dual%20CJS%2FESM-brightgreen.svg"></a>
 </p>
@@ -474,13 +474,20 @@ berpengaruh sama sekali terhadap cara kerja library.
 
 ## 📄 Lisensi
 
-**Apache License 2.0** dengan kewajiban atribusi.
+**MIT AND Apache-2.0**
 
-**Hak cipta:**
-- WhiskeySockets/Baileys (2025) — proyek asli
-- Avandy (2026) — modifikasi dan fitur tambahan
+Furina-Baileys didistribusikan di bawah lisensi **MIT AND Apache-2.0**.
 
-Anda wajib mencantumkan kredit saat memakai, memodifikasi, atau mendistribusikan library ini:
+- Kode asli **Baileys** dari **WhiskeySockets** berlisensi **MIT**. Lihat [LICENSE-MIT](LICENSE-MIT).
+- Modifikasi dan tambahan oleh **Avandy** berlisensi **Apache License 2.0**. Lihat [LICENSE](LICENSE).
+- Aturan atribusi wajib dipertahankan sesuai [NOTICE.md](NOTICE.md).
+
+Original **Baileys** code by **WhiskeySockets** is licensed under the **MIT License**.
+See [LICENSE-MIT](LICENSE-MIT). Modifications and additions by **Avandy** are licensed
+under the **Apache License 2.0**. See [LICENSE](LICENSE). Attribution notices must be
+retained as described in [NOTICE.md](NOTICE.md).
+
+**Kredit yang wajib dicantumkan:**
 
 ```markdown
 Built with [Furina-Baileys](https://github.com/reivalavandy06-oss/furina-baileys)
@@ -488,7 +495,7 @@ Based on [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys)
 Modifications by Avandy
 ```
 
-> Fork wajib mempertahankan atribusi. Menghapus kredit tanpa izin dapat berakibat DMCA takedown notice.
+> Fork wajib mempertahankan atribusi sesuai NOTICE.md.
 >
 > Library ini untuk automation yang legitimate. Penyalahgunaan (spam, scam, blast tanpa izin) adalah tanggung jawab pengguna, bukan developer.
 
