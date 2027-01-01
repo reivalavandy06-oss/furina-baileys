@@ -26,14 +26,14 @@ describe('MessageRetryManager retry counter', () => {
 		expect(manager.getRetryCount('MSG_A')).toBe(0)
 	})
 
-	it('drops the cached recent message on both success and failure', () => {
+	it('keeps the cached recent message on success so other devices can retry, and drops it on failure', () => {
 		const manager = createManager(3)
 		const message = { conversation: 'hello' }
 
 		manager.addRecentMessage('123@s.whatsapp.net', 'MSG_OK', message)
 		expect(manager.getRecentMessage('123@s.whatsapp.net', 'MSG_OK')).toBeDefined()
 		manager.markRetrySuccess('MSG_OK')
-		expect(manager.getRecentMessage('123@s.whatsapp.net', 'MSG_OK')).toBeUndefined()
+		expect(manager.getRecentMessage('123@s.whatsapp.net', 'MSG_OK')?.message).toEqual(message)
 
 		manager.addRecentMessage('123@s.whatsapp.net', 'MSG_FAIL', message)
 		expect(manager.getRecentMessage('123@s.whatsapp.net', 'MSG_FAIL')).toBeDefined()

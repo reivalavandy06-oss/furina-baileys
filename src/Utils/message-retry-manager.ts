@@ -271,7 +271,8 @@ export class MessageRetryManager {
 		// Clean up retry counter for successful message
 		this.retryCounters.delete(messageId)
 		this.cancelPendingPhoneRequest(messageId)
-		this.removeRecentMessage(messageId)
+		// Keep the message for other devices (a contact's linked devices or ours);
+		// the cache stays bounded by max size / TTL and is cleared on revoke and socket end.
 	}
 
 	/**
