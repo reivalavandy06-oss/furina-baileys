@@ -6,6 +6,7 @@ import Long from 'long'
 import { proto } from '../../WAProto/index.js'
 import {
 	DEFAULT_CACHE_TTLS,
+	DEFAULT_CONNECTION_CONFIG,
 	KEY_BUNDLE_TYPE,
 	MIN_PREKEY_COUNT,
 	PLACEHOLDER_MAX_AGE_SECONDS,
@@ -24,7 +25,7 @@ import type {
 	WAMessageKey,
 	WAPatchName
 } from '../Types'
-import { ReachoutTimelockEnforcementType, WAMessageStatus, WAMessageStubType } from '../Types'
+import { DisconnectReason, ReachoutTimelockEnforcementType, WAMessageStatus, WAMessageStubType } from '../Types'
 import {
 	ACCOUNT_RESTRICTED_TEXT,
 	aesDecryptCTR,
@@ -50,6 +51,7 @@ import {
 	NACK_REASONS,
 	NO_MESSAGE_FOUND_ERROR_TEXT,
 	normalizeMessageContent,
+	parseAndInjectE2ESessions,
 	RetryReason,
 	SERVER_ERROR_CODES,
 	toNumber,
@@ -60,6 +62,7 @@ import {
 import { makeKeyedMutex, makeMutex } from '../Utils/make-mutex'
 import { makeOfflineNodeProcessor, type MessageType } from '../Utils/offline-node-processor'
 import { buildAckStanza } from '../Utils/stanza-ack'
+import { isSessionUnusable } from '../Utils/unusable-session'
 import {
 	buildMergedTcTokenIndexWrite,
 	isTcTokenExpired,
@@ -90,6 +93,7 @@ import {
 	isLidUser,
 	isPnUser,
 	jidDecode,
+	jidEncode,
 	jidNormalizedUser,
 	type JidWithDevice,
 	S_WHATSAPP_NET
@@ -103,6 +107,31 @@ type MexGqlResponse = {
 	data?: MexGqlData
 	errors?: unknown[]
 }
+
+/**
+ * Returns the chat JID for retry lookups without a device suffix, mapping hosted user
+ * domains to the plain user chat (WAWebRetryRequestChatResolution.getTargetChat).
+ */
+const normalizeRetryChatJid = (jid: string): string => {
+	if (isHostedLidUser(jid)) {
+		const user = jidDecode(jid)?.user
+		return user ? jidEncode(user, 'lid') : jid
+	}
+
+	if (isHostedPnUser(jid)) {
+		const user = jidDecode(jid)?.user
+		return user ? jidEncode(user, 's.whatsapp.net') : jid
+	}
+
+	if (isPnUser(jid) || isLidUser(jid)) {
+		return jidNormalizedUser(jid)
+	}
+
+	return jid
+}
+
+/** How long a resend waits for the keys that replace a session on a first retry */
+const REPLACEMENT_KEYS_TIMEOUT_MS = 5000
 
 type ReachoutTimelockNotificationPayload = {
 	is_active?: boolean
@@ -185,6 +214,7 @@ export const buildRetryReceipt = (params: RetryReceiptParams): BinaryNode => {
 export const makeMessagesRecvSocket = (config: SocketConfig) => {
 	const { logger, retryRequestDelayMs, maxMsgRetryCount, getMessage, shouldIgnoreJid, enableAutoSessionRecreation } =
 		config
+	const hasMessagePatch = config.patchMessageBeforeSending !== DEFAULT_CONNECTION_CONFIG.patchMessageBeforeSending
 	/** Normalized recipient user JIDs per sent group/status/reaction message, used to authorize retry receipts. */
 	const sentMessageRecipients = new LRUCache<string, Set<string>>({ max: 1024 })
 	const sock = makeMessagesSocket(config, sentMessageRecipients)
@@ -1537,6 +1567,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		ttlAutopurge: true
 	})
 
+	/** devices whose session was replaced on a first retry in the last hour */
+	const firstRetryReplacements = new LRUCache<string, true>({
+		max: 10_000,
+		ttl: 60 * 60 * 1000,
+		ttlAutopurge: true
+	})
+
 	const saveRetryBaseKey = (addr: string, id: string, baseKey: Uint8Array) => {
 		if (messageRetryManager) {
 			messageRetryManager.saveBaseKey(addr, id, baseKey)
@@ -1575,6 +1612,31 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		return signalRepository.jidToSignalProtocolAddress(canonical)
 	}
 
+	/**
+	 * Sets up a new session on top of the one with a device. The old one stays in the record, so messages that are
+	 * still on their way can be read, and it is kept for the resend when WhatsApp has no keys for the device.
+	 */
+	const replaceSession = async (jid: string) => {
+		const lid =
+			isPnUser(jid) || isHostedPnUser(jid)
+				? (await signalRepository.lidMapping.getLIDForPN(jid).catch(() => null)) || undefined
+				: undefined
+		// without reason="identity", which the server refuses here with a 406
+		const result = await query(
+			{
+				tag: 'iq',
+				attrs: { xmlns: 'encrypt', type: 'get', to: S_WHATSAPP_NET },
+				content: [{ tag: 'key', attrs: {}, content: [{ tag: 'user', attrs: { jid: lid || jid } }] }]
+			},
+			// the resend waits for this; no timeout is undefined or 0
+			Math.min(config.defaultQueryTimeoutMs || Infinity, REPLACEMENT_KEYS_TIMEOUT_MS)
+		)
+		if (!ws.isOpen) {
+			throw new Boom('Connection Closed', { statusCode: DisconnectReason.connectionClosed })
+		}
+		await parseAndInjectE2ESessions(result, signalRepository)
+	}
+
 	const sendMessagesAgain = async (
 		key: WAMessageKey,
 		ids: string[],
@@ -1597,7 +1659,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			if (messageRetryManager) {
 				const cachedMsg = messageRetryManager.getRecentMessage(remoteJid, id)
 				if (cachedMsg) {
-					msg = cachedMsg.message
+					// it stays in the cache for the other devices, so a hook must not change that one
+					msg = hasMessagePatch
+						? proto.Message.fromObject(structuredClone(cachedMsg.message))
+						: cachedMsg.message
 					logger.debug({ jid: remoteJid, id }, 'found message in retry cache')
 
 					// Mark retry as successful since we found the message
@@ -1700,6 +1765,32 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 		let shouldRecreateSession = false
 		let recreateReason = ''
+
+		// A first retry alone says nothing about the session, so WA Web resends on it. Some devices never ask a second
+		// time though (#3556), so the session is replaced right away when the receipt says that it can't be used.
+		// This has a limit of its own, so it never keeps a later retry from recreating the session.
+		if (
+			hasMessage &&
+			enableAutoSessionRecreation &&
+			messageRetryManager &&
+			retryCount <= 1 &&
+			!injectedFromBundle &&
+			isSessionUnusable(remoteJid, retryNode) &&
+			!firstRetryReplacements.has(sessionId)
+		) {
+			firstRetryReplacements.set(sessionId, true)
+			try {
+				const hasSession = await signalRepository.validateSession(participant)
+				// without a session, the assertSessions below fetches the keys
+				if (hasSession.exists) await replaceSession(participant)
+			} catch (error) {
+				// nothing can be sent again on a connection that has ended
+				if (!ws.isOpen) {
+					throw new Boom('Connection Closed', { statusCode: DisconnectReason.connectionClosed })
+				}
+				logger.warn({ error, participant }, 'failed to replace the session on a first retry')
+			}
+		}
 
 		if (enableAutoSessionRecreation && messageRetryManager && retryCount > 1 && !injectedFromBundle) {
 			try {
@@ -1811,8 +1902,9 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 					}
 
 					if (attrs.type === 'retry') {
-						// correctly set who is asking for the retry
+						// correctly set who is asking for the retry, while using the chat JID without device for lookups
 						key.participant = key.participant || attrs.from
+						if (key.remoteJid) key.remoteJid = normalizeRetryChatJid(key.remoteJid)
 						const retryNode = getBinaryNodeChild(node, 'retry')
 						if (!key.fromMe) {
 							logger.info({ attrs, key }, 'recv retry for not fromMe message')
@@ -2444,6 +2536,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		sendActiveReceipts = false
 		lastReachoutTimelockRefreshTs = undefined
 		fallbackBaseKeys.clear()
+		firstRetryReplacements.clear()
 	})
 
 	async function pruneExpiredTcTokens() {

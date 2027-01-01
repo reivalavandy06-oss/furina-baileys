@@ -84,13 +84,20 @@ const keyBundle = (regId: number): BinaryNode[] => [
 	}
 ]
 
+/** as in the answer to a key query, where the keys are not in a node of their own */
+const flatKeyBundle = (regId: number): BinaryNode[] => {
+	const [registration, keys] = keyBundle(regId)
+	return [registration!, ...(keys!.content as BinaryNode[])]
+}
+
 const retryReceipt = ({
 	id,
 	count,
 	from = PEER_LID_DEVICE,
 	offline,
 	bundleRegId,
-	error
+	error,
+	sessionAttrs
 }: {
 	id: string
 	count: number
@@ -98,6 +105,7 @@ const retryReceipt = ({
 	offline?: string
 	bundleRegId?: number
 	error?: string | number
+	sessionAttrs?: Record<string, string>
 }): BinaryNode => ({
 	tag: 'receipt',
 	attrs: {
@@ -110,7 +118,14 @@ const retryReceipt = ({
 	content: [
 		{
 			tag: 'retry',
-			attrs: { count: String(count), id, t: SENT_AT, v: '1', ...(error !== undefined ? { error: String(error) } : {}) }
+			attrs: {
+				count: String(count),
+				id,
+				t: SENT_AT,
+				v: '1',
+				...(error !== undefined ? { error: String(error) } : {}),
+				...sessionAttrs
+			}
 		},
 		...(bundleRegId !== undefined ? keyBundle(bundleRegId) : [])
 	]
@@ -120,13 +135,18 @@ const setup = async ({
 	sessionInfo = { baseKey: BASE_KEY, registrationId: 1000 },
 	enableRecentMessageCache = true,
 	enableAutoSessionRecreation = false,
-	learnsLidOnLookup = false
+	learnsLidOnLookup = false,
+	keyAnswer = 'none',
+	getMessage
 }: {
 	sessionInfo?: { baseKey: Uint8Array; registrationId: number } | null
 	enableRecentMessageCache?: boolean
 	enableAutoSessionRecreation?: boolean
 	/** the LID is unknown until the session is looked up, like when that asks the server */
 	learnsLidOnLookup?: boolean
+	/** what WhatsApp answers when it is asked for the keys of a device */
+	keyAnswer?: 'keys' | 'none'
+	getMessage?: (key: { id?: string | null }) => Promise<{ conversation: string } | undefined>
 } = {}) => {
 	const creds = initAuthCreds()
 	creds.me = { id: ME_PN, lid: ME_LID, name: 'Me' }
@@ -154,7 +174,7 @@ const setup = async ({
 		maxMsgRetryCount: 5,
 		enableRecentMessageCache,
 		enableAutoSessionRecreation,
-		getMessage: async () => ({ conversation: 'hello' }),
+		getMessage: getMessage ?? (async () => ({ conversation: 'hello' })),
 		auth: {
 			creds,
 			keys: {
@@ -199,6 +219,20 @@ const setup = async ({
 			const id = node.attrs.id
 			if (node.tag !== 'iq' || !id || answered.has(id)) continue
 			answered.add(id)
+			if (node.attrs.xmlns === 'encrypt' && node.attrs.type === 'get' && keyAnswer === 'keys') {
+				const [key] = node.content as BinaryNode[]
+				const users = (key!.content as BinaryNode[]).map(({ attrs }) => ({
+					tag: 'user',
+					attrs,
+					content: flatKeyBundle(1000)
+				}))
+				sock.ws.emit(`TAG:${id}`, {
+					tag: 'iq',
+					attrs: { id, type: 'result', from: S_WHATSAPP_NET },
+					content: [{ tag: 'list', attrs: {}, content: users }]
+				})
+				continue
+			}
 			sock.ws.emit(`TAG:${id}`, {
 				tag: 'iq',
 				attrs: { id, type: 'result', from: S_WHATSAPP_NET },
@@ -218,6 +252,7 @@ const setup = async ({
 	const [handleReceipt] = sock.ws.listeners('CB:receipt') as ((node: BinaryNode) => Promise<void>)[]
 
 	return {
+		sock,
 		receive: async (node: BinaryNode) => {
 			await handleReceipt!(node)
 			for (let waited = 0; waited < 2000; waited += 5) {
@@ -362,6 +397,77 @@ describe('offline retry receipt key-bundle guard (WAWebProcessRetryKeyBundle)', 
 
 			expect(client.injectE2ESession).toHaveBeenCalledTimes(1)
 			expect(await client.keyFetches()).toHaveLength(0)
+		} finally {
+			await client.end()
+		}
+	})
+})
+
+describe('session replacement on a first retry (#3556)', () => {
+	it('replaces the session on a first retry whose receipt says the session is unusable', async () => {
+		const client = await setup({ enableAutoSessionRecreation: true, keyAnswer: 'keys' })
+		try {
+			await client.receive(retryReceipt({ id: 'MSG_FIRST_BADMAC', count: 1, error: 7 }))
+
+			expect(client.deleteSession).not.toHaveBeenCalled()
+			expect(await client.keyFetches()).toHaveLength(1)
+			expect(client.injectE2ESession).toHaveBeenCalledTimes(1)
+			expect(client.injectE2ESession).toHaveBeenCalledWith(
+				expect.objectContaining({ jid: PEER_LID_DEVICE })
+			)
+			expect(await client.resent()).toContain('MSG_FIRST_BADMAC')
+		} finally {
+			await client.end()
+		}
+	})
+
+	it('replaces the session for a first retry with session="new"', async () => {
+		const client = await setup({ enableAutoSessionRecreation: true, keyAnswer: 'keys' })
+		try {
+			await client.receive(retryReceipt({ id: 'MSG_FIRST_NEW', count: 1, sessionAttrs: { session: 'new' } }))
+
+			expect(await client.keyFetches()).toHaveLength(1)
+			expect(client.injectE2ESession).toHaveBeenCalledTimes(1)
+			expect(await client.resent()).toContain('MSG_FIRST_NEW')
+		} finally {
+			await client.end()
+		}
+	})
+
+	it.each([undefined, 0, 2, 5])('resends on the current session for a first retry with error %s', async error => {
+		const client = await setup({ enableAutoSessionRecreation: true, keyAnswer: 'keys' })
+		try {
+			await client.receive(retryReceipt({ id: 'MSG_FIRST_OK', count: 1, error }))
+
+			expect(await client.keyFetches()).toHaveLength(0)
+			expect(client.injectE2ESession).not.toHaveBeenCalled()
+			expect(await client.resent()).toContain('MSG_FIRST_OK')
+		} finally {
+			await client.end()
+		}
+	})
+})
+
+describe('retry cache retention across devices (#3651)', () => {
+	it('serves a later retry from another device using the cached message and a normalized hosted chat JID', async () => {
+		const cachedId = 'MSG_CACHE_ONLY'
+		const client = await setup({
+			enableAutoSessionRecreation: true,
+			getMessage: async key => (key.id === cachedId ? undefined : { conversation: 'hello' })
+		})
+		try {
+			client.sock.messageRetryManager!.addRecentMessage('222222222222222@lid', cachedId, {
+				conversation: 'from cache'
+			})
+
+			// hosted LID device: the chat JID has to be normalized to the plain user chat for the cache lookup
+			await client.receive(retryReceipt({ id: cachedId, count: 1, from: '222222222222222:99@hosted.lid' }))
+			expect(client.sock.messageRetryManager!.getRecentMessage('222222222222222@lid', cachedId)).toBeDefined()
+
+			// a second device of the same contact asks later; the message must still be in the cache
+			await client.receive(retryReceipt({ id: cachedId, count: 2, from: PEER_LID_DEVICE }))
+
+			expect(await client.resent()).toEqual([cachedId, cachedId])
 		} finally {
 			await client.end()
 		}
