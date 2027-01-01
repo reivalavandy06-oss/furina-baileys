@@ -41,7 +41,22 @@ class FakeSocketClient extends AbstractSocketClient {
 			return true
 		}
 
-		void decodeBinaryNode(Buffer.from(data))
+		const buffer = Buffer.from(data)
+		// The handshake frames are raw HandshakeMessage protobuf (clientHello field 2 / 0x12,
+		// clientFinish field 4 / 0x22), while binary nodes always start with the 0x00 flag byte.
+		// Decoding them as a binary node can start a real zlib inflate on the protobuf
+		// bytes, which races with fake timers in openAndWaitForFirstPing.
+		if (buffer[0] === 0x12 || buffer[0] === 0x22) {
+			cb?.()
+			if (this.open) {
+				queueMicrotask(() => {
+					this.emit('frame', proto.HandshakeMessage.encode({ serverHello: {} }).finish())
+				})
+			}
+			return true
+		}
+
+		void decodeBinaryNode(buffer)
 			.then(node => {
 				if (this.onSentNode?.(node, cb)) {
 					return
