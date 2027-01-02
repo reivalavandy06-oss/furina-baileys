@@ -913,7 +913,7 @@ export const makeMessagesSocket = (config: SocketConfig, sentMessageRecipients?:
 				// WAWebSendMsgCreateFanoutStanza / WAWebStatusPublishRequestArgs: empty skmsg <enc>
 				binaryNodeContent.push({ tag: 'enc', attrs: { v: '2', type: 'skmsg' } })
 			} else if (isGroupOrStatus && !isRetryResend) {
-				const [groupData, senderKeyMap] = await Promise.all([
+				let [groupData, senderKeyMap] = await Promise.all([
 					(async () => {
 						let groupData = useCachedGroupMetadata && cachedGroupMetadata ? await cachedGroupMetadata(jid) : undefined // todo: should we rely on the cache specially if the cache is outdated and the metadata has new fields?
 						if (groupData && Array.isArray(groupData?.participants)) {
@@ -1046,11 +1046,17 @@ export const makeMessagesSocket = (config: SocketConfig, sentMessageRecipients?:
 				const bytes = encodeWAMessage(patched)
 				reportingMessage = patched
 
-				const { ciphertext, senderKeyDistributionMessage } = await signalRepository.encryptGroupMessage({
-					group: destinationJid,
-					data: bytes,
-					meId: groupSenderIdentity
-				})
+				const { ciphertext, senderKeyDistributionMessage, senderKeyRecreated } =
+					await signalRepository.encryptGroupMessage({
+						group: destinationJid,
+						data: bytes,
+						meId: groupSenderIdentity
+					})
+
+				if (senderKeyRecreated) {
+					// the stored key was missing, so ignore stale holders and resend it to everyone
+					senderKeyMap = {}
+				}
 
 				const senderKeyRecipients: string[] = []
 				for (const device of devices) {
