@@ -3,6 +3,7 @@ import { Boom } from '@hapi/boom'
 import { proto } from '../../WAProto/index.js'
 import { DEFAULT_CACHE_TTLS, HISTORY_SYNC_PAUSED_TIMEOUT_MS, PROCESSABLE_HISTORY_TYPES } from '../Defaults'
 import type {
+	AuthenticationCreds,
 	BotListInfo,
 	ChatModification,
 	ChatMutation,
@@ -76,6 +77,22 @@ export const buildProfilePictureQueryContent = (
 	return [picture]
 }
 
+/** The numbers of the server settings Baileys uses. Some servers send their names instead. */
+const SERVER_PROP_CODES = new Map([
+	['privacy_token_sending_on_all_1_on_1_messages', '10518'],
+	['profile_scraping_privacy_token_in_photo_iq', '9666'],
+	['lid_trusted_token_issue_to_lid', '14303']
+])
+for (const code of [...SERVER_PROP_CODES.values()]) SERVER_PROP_CODES.set(code, code)
+
+type SavedServerProps = NonNullable<AuthenticationCreds['serverProps']>
+
+/** The saved settings, unless another version of Baileys saved fewer of them or got newer ones without saving them. */
+const savedServerProps = ({ serverProps: saved, lastPropHash }: AuthenticationCreds): SavedServerProps | undefined =>
+	saved?.values && saved.hash === lastPropHash && [...SERVER_PROP_CODES.values()].every(code => code in saved.values)
+		? saved
+		: undefined
+
 export const makeChatsSocket = (config: SocketConfig) => {
 	const {
 		logger,
@@ -112,6 +129,23 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		profilePicPrivacyToken: true,
 		/** AB prop 14303: issue tctokens to LID instead of PN. WA Web default: false. */
 		lidTrustedTokenIssueToLid: false
+	}
+
+	const applyServerProps = (values: SavedServerProps['values']) => {
+		const flag = (code: string, current: boolean) => {
+			const value = values[code]
+			return typeof value === 'string' ? value === 'true' || value === '1' : current
+		}
+
+		serverProps.privacyTokenOn1to1 = flag('10518', serverProps.privacyTokenOn1to1)
+		serverProps.profilePicPrivacyToken = flag('9666', serverProps.profilePicPrivacyToken)
+		serverProps.lidTrustedTokenIssueToLid = flag('14303', serverProps.lidTrustedTokenIssueToLid)
+	}
+
+	// the server doesn't send them again while they are unchanged
+	const serverPropsAtStart = savedServerProps(authState.creds)
+	if (serverPropsAtStart) {
+		applyServerProps(serverPropsAtStart.values)
 	}
 
 	let syncState: SyncState = SyncState.Connecting
@@ -987,8 +1021,35 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		}
 	}
 
+	const pickServerProps = (propsNode: BinaryNode): { [code: string]: string } => {
+		const picked: { [code: string]: string } = {}
+		const { content } = propsNode
+		if (!Array.isArray(content)) {
+			return picked
+		}
+
+		for (const child of content) {
+			if (child.tag !== 'prop') {
+				continue
+			}
+
+			const { attrs } = child
+			const key = typeof attrs.name === 'string' ? attrs.name : attrs.config_code
+			const code = key === undefined ? undefined : SERVER_PROP_CODES.get(key)
+			const value = attrs.value || attrs.config_value
+			if (code !== undefined && value !== undefined) {
+				picked[code] = value
+			}
+		}
+
+		return picked
+	}
+
 	/** fetch AB props */
 	const fetchProps = async () => {
+		const { creds } = authState
+		// With a hash, the server only sends what changed since. That needs the values which came with it.
+		const saved = savedServerProps(creds)
 		const resultNode = await query({
 			tag: 'iq',
 			attrs: {
@@ -1001,44 +1062,38 @@ export const makeChatsSocket = (config: SocketConfig) => {
 					tag: 'props',
 					attrs: {
 						protocol: '1',
-						...(authState?.creds?.lastPropHash ? { hash: authState.creds.lastPropHash } : {})
+						...(saved ? { hash: saved.hash } : {})
 					}
 				}
 			]
 		})
 
 		const propsNode = getBinaryNodeChild(resultNode, 'props')
+		if (!propsNode) {
+			return
+		}
 
-		let props: { [_: string]: string } = {}
-		if (propsNode) {
-			if (propsNode.attrs?.hash) {
-				// on some clients, the hash is returning as undefined
-				authState.creds.lastPropHash = propsNode?.attrs?.hash
-				ev.emit('creds.update', authState.creds)
+		const values: SavedServerProps['values'] = saved ? { ...saved.values } : {}
+		if (!saved) {
+			for (const code of SERVER_PROP_CODES.values()) values[code] = null
+		}
+
+		Object.assign(values, pickServerProps(propsNode))
+		applyServerProps(values)
+
+		// on some clients, the hash is returning as undefined
+		const { hash } = propsNode.attrs
+		if (hash && hash !== saved?.hash) {
+			const update: Partial<AuthenticationCreds> = { serverProps: { hash, values } }
+			if (hash !== creds.lastPropHash) {
+				update.lastPropHash = hash
 			}
 
-			props = reduceBinaryNodeToDictionary(propsNode, 'prop')
-		}
-
-		// Extract protocol-relevant AB props (only the ones we need)
-		const privacyTokenProp = props['10518'] ?? props['privacy_token_sending_on_all_1_on_1_messages']
-		if (privacyTokenProp !== undefined) {
-			serverProps.privacyTokenOn1to1 = privacyTokenProp === 'true' || privacyTokenProp === '1'
-		}
-
-		const profilePicProp = props['9666'] ?? props['profile_scraping_privacy_token_in_photo_iq']
-		if (profilePicProp !== undefined) {
-			serverProps.profilePicPrivacyToken = profilePicProp === 'true' || profilePicProp === '1'
-		}
-
-		const lidIssueProp = props['14303'] ?? props['lid_trusted_token_issue_to_lid']
-		if (lidIssueProp !== undefined) {
-			serverProps.lidTrustedTokenIssueToLid = lidIssueProp === 'true' || lidIssueProp === '1'
+			Object.assign(creds, update)
+			ev.emit('creds.update', update)
 		}
 
 		logger.debug({ serverProps }, 'fetched props')
-
-		return props
 	}
 
 	/**
