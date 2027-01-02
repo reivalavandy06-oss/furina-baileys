@@ -10,6 +10,7 @@ import type { ILogger } from '../Utils/logger'
 import {
 	isHostedLidUser,
 	isHostedPnUser,
+	isJidGroup,
 	isLidUser,
 	isPnUser,
 	jidDecode,
@@ -69,12 +70,21 @@ export function makeLibSignalRepository(
 		const senderName = jidToSignalSenderKeyName(group, meId)
 		const senderNameStr = senderName.toString()
 		const { [senderNameStr]: senderKey } = await auth.keys.get('sender-key', [senderNameStr])
+		let senderKeyRecreated = false
 		if (!senderKey) {
 			await storage.storeSenderKey(senderName, new SenderKeyRecord())
+			if (isJidGroup(group)) {
+				// a key that was missing must reach every device again, even ones marked as already holding it
+				const { [group]: holders } = await auth.keys.get('sender-key-memory', [group])
+				if (holders) {
+					await auth.keys.set({ 'sender-key-memory': { [group]: null } })
+					senderKeyRecreated = true
+				}
+			}
 		}
 
 		const skdm = await new GroupSessionBuilder(storage).create(senderName)
-		return { senderName, skdm }
+		return { senderName, skdm, senderKeyRecreated }
 	}
 
 	const repository: SignalRepositoryWithLIDStore = {
@@ -168,9 +178,13 @@ export function makeLibSignalRepository(
 
 		async encryptGroupMessage({ group, meId, data }) {
 			return parsedKeys.transaction(async () => {
-				const { senderName, skdm } = await ensureSenderKeyAndCreateSkdm(group, meId)
+				const { senderName, skdm, senderKeyRecreated } = await ensureSenderKeyAndCreateSkdm(group, meId)
 				const ciphertext = await new GroupCipher(storage, senderName).encrypt(data)
-				return { ciphertext, senderKeyDistributionMessage: skdm.serialize() }
+				return {
+					ciphertext,
+					senderKeyDistributionMessage: skdm.serialize(),
+					...(senderKeyRecreated ? { senderKeyRecreated } : {})
+				}
 			}, group)
 		},
 

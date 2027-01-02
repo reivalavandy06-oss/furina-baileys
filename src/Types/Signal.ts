@@ -66,6 +66,8 @@ export type SignalRepository = {
 	encryptGroupMessage(opts: EncryptGroupMessageOpts): Promise<{
 		senderKeyDistributionMessage: Uint8Array
 		ciphertext: Uint8Array
+		/** Our stored sender key was missing and has been recreated, so every group device needs it again. */
+		senderKeyRecreated?: boolean
 	}>
 	getSenderKeyDistributionMessage(opts: GetSenderKeyDistributionMessageOpts): Promise<Uint8Array>
 	hasSenderKey(opts: GetSenderKeyDistributionMessageOpts): Promise<boolean>
