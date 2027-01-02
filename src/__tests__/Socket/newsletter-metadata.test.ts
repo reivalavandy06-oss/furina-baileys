@@ -134,4 +134,13 @@ describe('newsletterMetadata', () => {
 
 		expect(sentVariables().input).toEqual({ key: '0029VaExampleCode', type: 'INVITE' })
 	})
+
+	it('unwraps a newsletter nested under its GraphQL field name', async () => {
+		query.mockResolvedValueOnce(mexReply({ xwa2_newsletter: { xwa2_newsletter: rawNewsletterMetadata } }))
+
+		const meta = await sock.newsletterMetadata('invite', '0029Vb9Sh8BB4hdb2umDP93p')
+
+		expect(meta?.id).toBe('120363000000000000@newsletter')
+		expect(meta?.name).toBe('Test Channel')
+	})
 })
